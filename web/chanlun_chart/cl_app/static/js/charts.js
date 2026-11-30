@@ -1,37 +1,4 @@
-// 常量定义
-const CHART_CONFIG = {
-  COLORS: {
-    DING: "#FA8072",
-    DI: "#1E90FF",
-    BI: "#708090",
-    XD: "#00BFFF",
-    ZSD: "#FFA710",
-    BI_ZSS: "#708090",
-    XD_ZSS: "#00BFFF",
-    ZSD_ZSS: "#FFA710",
-    BCS: "#D1D4DC",
-    BC_TEXT: "#fccbcd",
-    MMD_UP: "#FA8072",
-    MMD_DOWN: "#1E90FF",
-    AI_PRED: "#8E44AD",
-  },
-  LINE_STYLES: {
-    SOLID: 0,
-    DOTTED: 1,
-    DASHED: 2,
-  },
-  CHART_TYPES: [
-    "fxs",
-    "bis",
-    "xds",
-    "zsds",
-    "bi_zss",
-    "xd_zss",
-    "zsd_zss",
-    "bcs",
-    "mmds",
-  ],
-};
+// 常量定义：CHART_CONFIG 由 chart_config.js 提供（与 /help 指标说明页共用同一份颜色配置）
 
 // 防抖函数
 function debounce(func, wait) {
@@ -116,20 +83,24 @@ const ChartUtils = {
   // 创建买卖点
   createMmdShape(chart, mmd, options = {}) {
     const isBuy = mmd.text.includes("B");
-    const color = isBuy
+    // 未定型线上的信号 = 待确认：红色 + 文本追加 "?"
+    const unconfirmed = mmd.is_done === false;
+    const color = unconfirmed
+      ? CHART_CONFIG.COLORS.MMD_UNDONE
+      : isBuy
       ? CHART_CONFIG.COLORS.MMD_UP
       : CHART_CONFIG.COLORS.MMD_DOWN;
     const shape = isBuy ? "arrow_up" : "arrow_down";
 
     return this.createShape(chart, mmd.points, {
       shape,
-      text: mmd.text,
+      text: unconfirmed ? `${mmd.text}?` : mmd.text,
       overrides: {
-        markerColor: color,
-        backgroundColor: color,
+        // arrow mark 绘图属性：arrowColor=箭头颜色，color=文字颜色（勿设 transparency，会连带把文字变透明）
+        arrowColor: color,
         color: color,
         fontsize: 12,
-        transparency: 80,
+        bold: true,
         ...options.overrides,
       },
       ...options,
@@ -142,11 +113,10 @@ const ChartUtils = {
       shape: "balloon",
       text: bc.text,
       overrides: {
-        markerColor: CHART_CONFIG.COLORS.BCS,
+        // balloon 绘图属性：backgroundColor=气泡背景，textColor=文字，transparency=背景透明度（高值在浅色主题下不可见）
         backgroundColor: CHART_CONFIG.COLORS.BCS,
         textColor: CHART_CONFIG.COLORS.BC_TEXT,
-        transparency: 70,
-        backgroundTransparency: 70,
+        transparency: 15,
         fontsize: 12,
         ...options.overrides,
       },
@@ -170,6 +140,7 @@ class ChartManager {
   // 初始化图表
   init() {
     const market = Utils.get_market();
+    this.initMmdTooltip();
     // 存储作用域：与旧 REST 版本的 client_id 完全一致，保证历史布局/绘图可被找到并懒迁移
     const storage_client_id = "chanlun_pro_" + market + "_" + this.id;
     this.save_load_adapter = TvStorage.createTradingViewSaveLoadAdapter({
@@ -367,7 +338,119 @@ class ChartManager {
       this.chart
         .onVisibleRangeChanged()
         .subscribe(null, () => this.handleVisibleRangeChange());
+
+      // 十字光标移动：买卖点信号悬浮提示（发现日/确认日）
+      this.chart.subscribeCrosshairMove((param) =>
+        this.handleCrosshairMove(param)
+      );
     });
+  }
+
+  // 创建买卖点信号悬浮提示 DOM
+  initMmdTooltip() {
+    if (this.mmdTooltipEl) return;
+    const host = document.getElementById("tv_chart_container_" + this.id);
+    if (!host) return;
+    // TradingView widget 渲染在 host 内部的 iframe/子容器中，提示层挂在 host 上层
+    const el = document.createElement("div");
+    el.className = "mmd-tooltip";
+    el.style.cssText = [
+      "position:absolute",
+      "display:none",
+      "z-index:1000",
+      "pointer-events:none",
+      "padding:8px 10px",
+      "font-size:12px",
+      "line-height:1.7",
+      "color:#d1d4dc",
+      "background:rgba(20,24,33,0.95)",
+      "border:1px solid #434651",
+      "border-radius:6px",
+      "white-space:nowrap",
+      "box-shadow:0 4px 12px rgba(0,0,0,0.4)",
+    ].join(";");
+    host.appendChild(el);
+    this.mmdTooltipEl = el;
+  }
+
+  // 十字光标处理：命中买卖点K线时显示信号详情提示
+  handleCrosshairMove(param) {
+    if (
+      !param ||
+      param.time === undefined ||
+      !param.point ||
+      !this.obj_charts
+    ) {
+      this.hideMmdTooltip();
+      return;
+    }
+    let hit = null;
+    // 优先当前图表数据对应的容器，避免历史标的的信号误命中
+    const symbolKeys = this.currentSymbolKey
+      ? [this.currentSymbolKey, ...Object.keys(this.obj_charts).filter((k) => k !== this.currentSymbolKey)]
+      : Object.keys(this.obj_charts);
+    for (const symbolKey of symbolKeys) {
+      const container = this.obj_charts[symbolKey];
+      if (!container || !container.mmds) continue;
+      hit = container.mmds.find(
+        (item) => item.time === param.time && item.mmd
+      );
+      if (hit) break;
+    }
+    if (!hit) {
+      this.hideMmdTooltip();
+      return;
+    }
+    this.showMmdTooltip(hit.mmd, param.point);
+  }
+
+  // 信号悬浮提示格式化
+  formatTs(ts) {
+    const d = new Date(ts * 1000);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
+
+  // 显示信号悬浮提示
+  showMmdTooltip(mmd, point) {
+    if (!this.mmdTooltipEl) return;
+    const findDate = this.formatTs(mmd.points.time);
+    const done = mmd.is_done !== false;
+    // 未确认 => "?"；已确认但确认日未估算（段级）=> "-"
+    const doneDate = !done
+      ? "?"
+      : mmd.done_date
+      ? this.formatTs(mmd.done_date)
+      : "-";
+    const rows = [
+      `信号：${mmd.text}${done ? "" : "（待确认）"}`,
+      `发现日：${findDate}`,
+      `确认日：${doneDate}`,
+    ];
+    this.mmdTooltipEl.innerHTML = rows
+      .map((r) => `<div class="mmd-tip-row">${r}</div>`)
+      .join("");
+    this.mmdTooltipEl.style.display = "block";
+    const host = this.mmdTooltipEl.parentElement;
+    if (host) {
+      const hostRect = host.getBoundingClientRect();
+      let x = point.x + 16;
+      let y = point.y - 12;
+      const w = this.mmdTooltipEl.offsetWidth || 150;
+      const h = this.mmdTooltipEl.offsetHeight || 70;
+      if (x + w > hostRect.width) x = point.x - w - 12;
+      if (y + h > hostRect.height) y = hostRect.height - h - 6;
+      if (y < 4) y = 4;
+      this.mmdTooltipEl.style.left = `${x}px`;
+      this.mmdTooltipEl.style.top = `${y}px`;
+    }
+  }
+
+  // 隐藏信号悬浮提示
+  hideMmdTooltip() {
+    if (this.mmdTooltipEl) {
+      this.mmdTooltipEl.style.display = "none";
+    }
   }
 
   // 处理标的变化
@@ -577,7 +660,7 @@ class ChartManager {
             key,
             id: ChartUtils.createLineShape(this.chart, bi, {
               color: CHART_CONFIG.COLORS.BI,
-              linewidth: 1,
+              linewidth: CHART_CONFIG.LINE_WIDTHS.BI,
             }),
           });
         }
@@ -596,7 +679,7 @@ class ChartManager {
             key,
             id: ChartUtils.createLineShape(this.chart, xd, {
               color: CHART_CONFIG.COLORS.XD,
-              linewidth: 2,
+              linewidth: CHART_CONFIG.LINE_WIDTHS.XD,
             }),
           });
         }
@@ -615,7 +698,7 @@ class ChartManager {
             key,
             id: ChartUtils.createLineShape(this.chart, zsd, {
               color: CHART_CONFIG.COLORS.ZSD,
-              linewidth: 3,
+              linewidth: CHART_CONFIG.LINE_WIDTHS.ZSD,
             }),
           });
         }
@@ -636,7 +719,7 @@ class ChartManager {
             key,
             id: ChartUtils.createZhongshuShape(this.chart, bi_zs, {
               color: CHART_CONFIG.COLORS.BI_ZSS,
-              linewidth: 1,
+              linewidth: CHART_CONFIG.LINE_WIDTHS.BI_ZSS,
             }),
           });
         }
@@ -657,7 +740,7 @@ class ChartManager {
             key,
             id: ChartUtils.createZhongshuShape(this.chart, xd_zs, {
               color: CHART_CONFIG.COLORS.XD_ZSS,
-              linewidth: 2,
+              linewidth: CHART_CONFIG.LINE_WIDTHS.XD_ZSS,
             }),
           });
         }
@@ -678,7 +761,7 @@ class ChartManager {
             key,
             id: ChartUtils.createZhongshuShape(this.chart, zsd_zs, {
               color: CHART_CONFIG.COLORS.ZSD_ZSS,
-              linewidth: 2,
+              linewidth: CHART_CONFIG.LINE_WIDTHS.ZSD_ZSS,
             }),
           });
         }
@@ -711,6 +794,7 @@ class ChartManager {
           chartContainer.mmds.push({
             time: mmd.points.time,
             key,
+            mmd,
             id: ChartUtils.createMmdShape(this.chart, mmd),
           });
         }
@@ -724,6 +808,7 @@ class ChartManager {
 
     const chartData = this.getChartData();
     if (!chartData) return;
+    this.currentSymbolKey = chartData.symbolKey;
 
     console.log("Drawing chart for:", chartData.symbolKey);
 

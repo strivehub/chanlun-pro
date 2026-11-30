@@ -388,6 +388,7 @@
   <script src="{{ url_for('static', filename='js/tv_indicators/chart_idx_rsx.js') }}"></script>
   <script src="{{ url_for('static', filename='js/tradingview/storage_api.js') }}"></script>
   <script src="{{ url_for('static', filename='js/tradingview/save_load_adapter.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/chart_config.js') }}"></script>
   <script src="{{ url_for('static', filename='js/charts.js') }}"></script>
   <script src="{{ url_for('static', filename='js/ai_prediction.js') }}"></script>
   <script src="{{ url_for('static', filename='js/zixuan.js') }}?version=1.0.15"></script>
@@ -482,6 +483,12 @@
               templet:
                 '<div><i class="layui-icon layui-icon-chart-screen"></i> <span>缠论回测学习</span></div>',
               id: 9,
+            },
+            {
+              title: "指标说明",
+              templet:
+                '<div><i class="layui-icon layui-icon-about"></i> <span>指标说明</span></div>',
+              id: 10,
             },
             {
               title: "切换主题",
@@ -581,6 +588,8 @@
               location.reload();
             } else if (item.title === "缠论回测") {
               window.open("/backtest", "_blank");
+            } else if (item.title === "指标说明") {
+              window.open("/help", "_blank");
             } else if (item.title === "系统设置") {
               layer.open({
                 type: 2,
