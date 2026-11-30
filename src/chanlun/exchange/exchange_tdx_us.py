@@ -347,9 +347,10 @@ class ExchangeTDXUS(Exchange):
 
             # 合并k线与复权因子，进行复权计算
             df = pd.concat([klines, qfq_factor_df], axis=0)
-            df["qfq_date"].fillna(df["date"], inplace=True)
+            # pandas 3.x 链式赋值 fillna(inplace=True) 静默失效，须直接赋值
+            df["qfq_date"] = df["qfq_date"].fillna(df["date"])
             df.sort_values(by="qfq_date", inplace=True)
-            df["qfq_factor"].fillna(method="ffill", inplace=True)
+            df["qfq_factor"] = df["qfq_factor"].ffill()
             df.dropna(inplace=True)
             df.reset_index(drop=True, inplace=True)
 

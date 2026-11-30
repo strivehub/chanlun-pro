@@ -55,6 +55,16 @@ EXCHANGE_CURRENCY_SPOT = "binance_spot"  # 数字货币（现货）
 EXCHANGE_US = "tdx_us"  # 美股市场
 EXCHANGE_FX = "tdx_fx"  # 外汇市场
 
+# 沪深A股行情源兜底顺序：主行情源（EXCHANGE_A）初始化或取数校验失败时，按此列表依次切换
+EXCHANGE_A_FALLBACKS = ["baostock", "db"]
+
+# 行情服务器代理隧道：办公/企业网络通常封锁通达信(7709/7711/7727)、baostock(10030)等行情端口直连，
+# 开启后自动探测这些端口，直连失败时改经 HTTP 代理 CONNECT 隧道建立 TCP 连接
+PROXY_TUNNEL_ENABLE = True
+PROXY_TUNNEL_HOST = ""  # 显式代理地址；留空自动读取系统代理（环境变量/注册表）
+PROXY_TUNNEL_PORT = 0
+PROXY_TUNNEL_PORTS = [7709, 7711, 7727, 10030]  # 参与直连探测、按需走隧道的行情端口
+
 
 # 通达信目录（例如 C:/new_tdx），用于获取行业与概念信息，留空则使用 exchange/stocks_bkgn.json 进行获取
 TDX_PATH = ''

@@ -815,6 +815,29 @@ def cl_data_to_tv_chart(
         "xd": cd.get_xds(),
         "zsd": cd.get_zsds(),
     }
+
+    # 信号确认状态辅助：
+    # 线未定型（is_done=False，尾笔/尾段）=> 其上信号为"待确认"；
+    # 笔级确认日估算 = 本笔终点分型之后第一个反向分型进入分型列表的K线日
+    # （即下一笔创建时刻，近似值）
+    def _bi_done_date(line):
+        try:
+            _src_ks = cd.get_src_klines()
+            for fx in cd.get_fxs():
+                if fx.index > line.end.index and fx.type != line.end.type:
+                    if (
+                        len(fx.klines) > 2
+                        and fx.klines[2] is not None
+                        and fx.klines[2].klines
+                    ):
+                        _last_raw = fx.klines[2].klines[-1].index
+                        if _last_raw + 1 < len(_src_ks):
+                            return _src_ks[_last_raw + 1].date
+                    return None
+        except Exception:
+            return None
+        return None
+
     line_type_map = {"bi": "笔", "xd": "段", "zsd": "走", "qsd": "趋"}
     bc_type_map = {
         "bi": "BI",
@@ -861,12 +884,29 @@ def cl_data_to_tv_chart(
                     mmd_infos[l.end.k.date]["mmd_infos"][line_type].append(
                         mmd_type_map[mmd]
                     )
+                if len(mmds) > 0:
+                    # 信号确认状态：[线型, 是否已定型, 确认日(仅笔级，估算)]
+                    _done = l.is_done()
+                    _dd = None
+                    if line_type == "bi" and _done:
+                        _dd = _bi_done_date(l)
+                    mmd_infos[l.end.k.date].setdefault(
+                        "line_states", []
+                    ).append(
+                        [
+                            line_type,
+                            bool(_done),
+                            fun.datetime_to_int(_dd)
+                            if _dd is not None
+                            else None,
+                        ]
+                    )
 
     bc_chart_data = []
     for dt, bc in bc_infos.items():
         bc_text = "/".join(
             [
-                f"{line_type_map[_type]}:{','.join(list(set(_bcs)))}"
+                f"{line_type_map[_type]}:{','.join(sorted(set(_bcs)))}"
                 for _type, _bcs in bc["bc_infos"].items()
                 if len(_bcs) > 0
             ]
@@ -883,16 +923,25 @@ def cl_data_to_tv_chart(
     for dt, mmd in mmd_infos.items():
         mmd_text = "/".join(
             [
-                f"{line_type_map[_type]}:{','.join(list(set(_mmds)))}"
+                f"{line_type_map[_type]}:{','.join(sorted(set(_mmds)))}"
                 for _type, _mmds in mmd["mmd_infos"].items()
                 if len(_mmds) > 0
             ]
         )
         if len(mmd_text) > 0:
+            # 信号确认状态：任一构成线未定型 => 待确认（图上红色?）
+            line_states = mmd.get("line_states") or []
+            is_done = all(s[1] for s in line_states) if line_states else True
+            done_date = None
+            for s in line_states:
+                if s[2] is not None:
+                    done_date = s[2] if done_date is None else max(done_date, s[2])
             mmd_chart_data.append(
                 {
                     "points": {"time": fun.datetime_to_int(dt), "price": mmd["price"]},
                     "text": mmd_text,
+                    "is_done": is_done,
+                    "done_date": done_date,
                 }
             )
 
