@@ -9,38 +9,42 @@
     from chanlun.cl import CL
 """
 
+import os
 import platform
 
-# platform.machine() 与 pyarmor 平台名的差异
-_MACHINE_ALIASES = {
-    "x64": "x86_64",
-    "amd64": "x86_64",
-    "intel": "x86_64",
-    "arm64": "aarch64",
-}
-
-
-def _platform_name() -> str:
-    """当前平台名，如 windows_x86_64 / darwin_aarch64"""
-    machine = platform.machine().lower()
-    machine = _MACHINE_ALIASES.get(machine, machine)
-    return f"{platform.system().lower()}_{machine}"
-
-
-_platform = _platform_name()
-
-if _platform == "windows_x86_64":
-    from chanlun.core.windows_x86_64 import cl_fast as cl
-elif _platform == "linux_x86_64":
-    from chanlun.core.linux_x86_64 import cl_fast as cl
-elif _platform == "darwin_x86_64":
-    from chanlun.core.darwin_x86_64 import cl_fast as cl
-elif _platform == "darwin_aarch64":
-    from chanlun.core.darwin_aarch64 import cl_fast as cl
+# 环境变量 CL_ENGINE=opensource 时，使用开源自研引擎（无需 pyarmor 授权）
+# 不设置或设置其它值时，行为与原来完全一致（加载加密的 cl_fast）
+if os.environ.get("CL_ENGINE", "").lower() in ("opensource", "os"):
+    from chanlun import cl_opensource as cl
 else:
-    raise ImportError(
-        f"chanlun 不支持当前平台：{_platform}，"
-        f"仅支持 windows_x86_64 / linux_x86_64 / darwin_x86_64 / darwin_aarch64"
-    )
+    # platform.machine() 与 pyarmor 平台名的差异
+    _MACHINE_ALIASES = {
+        "x64": "x86_64",
+        "amd64": "x86_64",
+        "intel": "x86_64",
+        "arm64": "aarch64",
+    }
+
+    def _platform_name() -> str:
+        """当前平台名，如 windows_x86_64 / darwin_aarch64"""
+        machine = platform.machine().lower()
+        machine = _MACHINE_ALIASES.get(machine, machine)
+        return f"{platform.system().lower()}_{machine}"
+
+    _platform = _platform_name()
+
+    if _platform == "windows_x86_64":
+        from chanlun.core.windows_x86_64 import cl_fast as cl
+    elif _platform == "linux_x86_64":
+        from chanlun.core.linux_x86_64 import cl_fast as cl
+    elif _platform == "darwin_x86_64":
+        from chanlun.core.darwin_x86_64 import cl_fast as cl
+    elif _platform == "darwin_aarch64":
+        from chanlun.core.darwin_aarch64 import cl_fast as cl
+    else:
+        raise ImportError(
+            f"chanlun 不支持当前平台：{_platform}，"
+            f"仅支持 windows_x86_64 / linux_x86_64 / darwin_x86_64 / darwin_aarch64"
+        )
 
 CL = cl.CL

@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <title>指标说明 - Chanlun-Pro</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/layui.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}" />
+  <script type="text/javascript" src="{{ url_for('static', filename='layui.js') }}"></script>
+  <script type="text/javascript" src="{{ url_for('static', filename='jquery-3.7.0.min.js') }}"></script>
+  {% include 'dark.html' %}
+  <style>
+    .help-wrap { max-width: 1080px; margin: 0 auto; padding: 20px 16px 60px; }
+    .help-wrap h2 { margin-bottom: 4px; }
+    .legend-table td, .doc-table td { vertical-align: middle; }
+    .legend-swatch { width: 100%; min-width: 120px; height: 44px; display: flex; align-items: center; justify-content: center; position: relative; }
+    .swatch-line { width: 90%; }
+    .swatch-rect { width: 80%; height: 26px; }
+    .swatch-balloon { padding: 3px 10px; border-radius: 12px; font-size: 12px; white-space: nowrap; }
+    .swatch-arrow { font-size: 12px; font-weight: bold; white-space: nowrap; }
+    .swatch-dot { width: 14px; height: 14px; border-radius: 50%; }
+    .swatch-band { width: 80%; height: 16px; opacity: 0.45; }
+    .swatch-tooltip { padding: 8px 10px; font-size: 12px; line-height: 1.7; border-radius: 6px; white-space: nowrap; text-align: left; }
+    .check-ok { color: #16a34a; }
+    .check-bad { color: #dc2626; }
+    .help-wrap blockquote { margin: 10px 0; }
+    .doc-table { width: 100%; }
+    .doc-table th, .doc-table td { padding: 8px 10px; border: 1px solid #eee; }
+    .tag-code { display: inline-block; padding: 0 6px; border-radius: 3px; background: #f3f4f6; font-family: Consolas, monospace; font-size: 12px; }
+  </style>
+</head>
+<body class="layui-fluid">
+<div class="help-wrap">
+  <h2>指标与符号说明</h2>
+  <blockquote class="layui-elem-quote layui-quote-nm">
+    本页集中说明图表上的所有标记、符号、买卖点/背驰含义、自定义指标与内置策略。
+    <b>图例的颜色与线宽直接读取图表渲染所用的同一份配置文件（chart_config.js）</b>，
+    页面加载时自动执行一致性自检，结果见下方"图例自检"面板。
+  </blockquote>
+
+  <div id="legend-check-panel" class="layui-card" style="margin-bottom: 12px;">
+    <div class="layui-card-header">图例自检（与图表渲染配置 chart_config.js 逐项比对）</div>
+    <div class="layui-card-body" id="legend-check-body">自检中...</div>
+  </div>
+
+  <div class="layui-collapse lay-accordion" lay-filter="help-collapse">
+
+    <div class="layui-colla-item">
+      <h2 class="layui-colla-title">一、图表标记图例</h2>
+      <div class="layui-colla-content layui-show">
+        <table class="layui-table legend-table">
+          <thead><tr><th style="width:160px;">图例（与图表一致）</th><th style="width:120px;">名称</th><th>说明</th></tr></thead>
+          <tbody id="legend-tbody"></tbody>
+        </table>
+        <p style="color:#999;font-size:12px;">
+          注：买卖点/背驰文字中，前缀 <span class="tag-code">笔:</span> 表示笔级别信号，<span class="tag-code">段:</span> 表示线段级别信号；
+          同一位置多个信号逗号连排（如 <span class="tag-code">笔:2S,3S</span>）。
+        </p>
+      </div>
+    </div>
+
+    <div class="layui-colla-item">
+      <h2 class="layui-colla-title">二、缠论核心概念</h2>
+      <div class="layui-colla-content">
+        <table class="doc-table layui-table">
+          <thead><tr><th style="width:140px;">概念</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>K线包含合并</td><td>相邻K线存在包含关系（高低点全包含）时，按趋势方向合并为一根"缠论K线"，消除包含关系后再做结构分析。分型/笔/线段均基于缠论K线。</td></tr>
+            <tr><td>分型（FX）</td><td>三根相邻缠论K线构成的形态：中间一根最高为<b>顶分型</b>，中间一根最低为<b>底分型</b>。是笔的候选端点。</td></tr>
+            <tr><td>笔（BI）</td><td>相邻的顶分型与底分型连接构成的一笔，是缠论最小级别的走势单元（上笔/下笔）。最后一条笔可能仍处于"进行中"状态（未定型），端点会随后续行情漂移。</td></tr>
+            <tr><td>线段（XD）</td><td>由至少三笔构成、用特征序列判定的更高级别走势单元。线段端点同样存在定型前漂移。</td></tr>
+            <tr><td>走势段（ZSD）</td><td>走势递归/更高级别的分段，用于大级别结构分析。</td></tr>
+            <tr><td>中枢（ZS）</td><td>某级别走势中至少三段重叠构成的价格区间。<b>ZG/ZD</b> 为区间上下沿（重叠部分），<b>GG/DD</b> 为区间内最高/最低点。按构成单元分为笔中枢、线段中枢、走势段中枢，图上以矩形框表示。</td></tr>
+            <tr><td>背驰（BC）</td><td>同方向走势创新极值但上涨/下跌"力度"衰竭（本引擎以 MACD 柱面积为主要判据）。分为笔背驰、盘整背驰、趋势背驰，详见第四节。</td></tr>
+            <tr><td>买卖点（MMD）</td><td>基于中枢与背驰给出的潜在反转位置，分为一、二、三类买卖点及类二类/类三类，详见第三节。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="layui-colla-item">
+      <h2 class="layui-colla-title">三、买卖点类型</h2>
+      <div class="layui-colla-content">
+        <table class="doc-table layui-table">
+          <thead><tr><th style="width:90px;">标记</th><th style="width:130px;">名称</th><th>触发条件（本引擎实现口径）</th></tr></thead>
+          <tbody>
+            <tr><td><span style="color:#FA8072;font-weight:bold;">1B</span></td><td>一类买点</td><td>下跌趋势中（相邻两中枢依次下移），当前向下笔突破前中枢低点创新低，但相对进入段（或前同向笔）出现力度衰竭（MACD 柱面积比衰减）。</td></tr>
+            <tr><td><span style="color:#FA8072;font-weight:bold;">2B</span></td><td>二类买点</td><td>中枢形成后的第一次向下回调笔，未创新低且力度衰竭。</td></tr>
+            <tr><td><span style="color:#FA8072;font-weight:bold;">3B</span></td><td>三类买点</td><td>向上突破最近中枢上沿（ZG）后的回调，回调笔与中枢区间保持分离（不跌回中枢内）。</td></tr>
+            <tr><td><span style="color:#FA8072;font-weight:bold;">L2B / L3B</span></td><td>类二类 / 类三类买点</td><td>结构与二类/三类买点相似、但判定条件有所放宽（例如边界相切、基于不同中枢关系）的"类"买卖点。</td></tr>
+            <tr><td><span style="color:#1E90FF;font-weight:bold;">1S / 2S / 3S</span></td><td>一 / 二 / 三类卖点</td><td>与对应买点完全对称：上涨趋势背驰、中枢后第一次反抽不创新高、跌破中枢下沿后的反抽不回中枢。</td></tr>
+            <tr><td><span style="color:#1E90FF;font-weight:bold;">L2S / L3S</span></td><td>类二类 / 类三类卖点</td><td>与 L2B / L3B 对称。</td></tr>
+          </tbody>
+        </table>
+        <p style="color:#999;font-size:12px;">同一笔/段可同时命中多个买卖点（如 1S+2S 共标），图上以逗号连排显示；买卖点判据依赖其所在级别的中枢结构，中枢划分不同会导致信号不同。</p>
+      </div>
+    </div>
+
+    <div class="layui-colla-item">
+      <h2 class="layui-colla-title">四、背驰标记</h2>
+      <div class="layui-colla-content">
+        <table class="doc-table layui-table">
+          <thead><tr><th style="width:90px;">标记</th><th style="width:130px;">名称</th><th>判定口径</th></tr></thead>
+          <tbody>
+            <tr><td><b>BI</b></td><td>笔背驰</td><td>同向笔创新极值，但 MACD 柱面积相对前一同向笔衰减。</td></tr>
+            <tr><td><b>PZ</b></td><td>盘整背驰</td><td>中枢的最后一根成员线突破中枢成员极值，但相对中枢首根成员线力度衰竭。</td></tr>
+            <tr><td><b>QS</b></td><td>趋势背驰</td><td>趋势中（同向两个中枢）离开段相对进入段力度衰减。</td></tr>
+            <tr><td><b>组合显示</b></td><td>—</td><td>图上以 <span class="tag-code">笔:BI,pz</span> 形式表示该位置同时存在笔背驰与盘整背驰。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="layui-colla-item">
+      <h2 class="layui-colla-title">五、信号生命周期（发现日 / 确认日 / 待确认"？"）</h2>
+      <div class="layui-colla-content">
+        <ul>
+          <li><b>发现日（信号"生日"）</b>：信号所在笔的终点K线当天收盘后即已可见——即使该笔尚未定型，引擎也会在"进行中的尾笔"上计算买卖点。当天图上即出现标记。</li>
+          <li><b>确认日</b>：<b>下一笔创建、本笔定型（is_done）</b>之时，信号结构才算确认。日线级别通常滞后数根K线。</li>
+          <li><b>图上表现</b>：未确认信号整支箭头为<b>红色</b>且文字带 <b>"？"</b>（如 <span style="color:#FF3B30;font-weight:bold;">笔:3B?</span>）；确认后恢复买/卖颜色并去掉"？"。</li>
+          <li><b>悬浮提示</b>：鼠标十字线移到信号所在K线，显示 <b>信号 / 发现日 / 确认日</b> 三行详情；尚未确认时确认日显示"？"。</li>
+          <li><b>风险提示</b>：未确认信号可能随行情延伸而<b>漂移或消失</b>（尾笔创新低则端点移动、信号撤销移位）。仅作预警，确认后再决策。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="layui-colla-item">
+      <h2 class="layui-colla-title">六、自定义指标（图表"指标"按钮中可选）</h2>
+      <div class="layui-colla-content">
+        <table class="doc-table layui-table">
+          <thead><tr><th style="width:170px;">指标</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>AMA 自适应移动均线</td><td>自适应移动平均（ER 效率系数加权）：趋势行情贴近价格，震荡行情更平滑。</td></tr>
+            <tr><td>ATR 价格区间</td><td>以 ATR 波动率为宽度绘制的价格通道，辅助判断波动区间与止损位置。</td></tr>
+            <tr><td>MA均线</td><td>双移动均线（周期可配），金叉/死叉参考。</td></tr>
+            <tr><td>MACD背离版+金死叉</td><td>MACD 指标，附加金叉/死叉标注与背离提示。</td></tr>
+            <tr><td>KDJ 随机指标</td><td>经典 KDJ（默认 N=9, M1=3, M2=3）。</td></tr>
+            <tr><td>RSX</td><td>相对强度指数（平滑版 RSI 变体，0-100 震荡指标）。</td></tr>
+            <tr><td>VegasMA+BOLL</td><td>三种模式切换：Vegas 隧道均线 / 均线系统 / 布林带。</td></tr>
+            <tr><td>成交量</td><td>成交量柱状图，按涨跌分色。</td></tr>
+            <tr><td>K Pinbar</td><td>标注看涨/看跌 Pinbar K线形态（长影线形态）。</td></tr>
+            <tr><td>抄底必备</td><td>"东@"系列指标，超卖区域抄底参考。</td></tr>
+            <tr><td>超买超卖</td><td>"东@"系列指标，超买/超卖区域提示。</td></tr>
+            <tr><td>发财线</td><td>"东@"系列指标，长周期加权均线（WMA 系）趋势参考。</td></tr>
+            <tr><td>海底捞月</td><td>"东@"系列指标，低位启动信号参考。</td></tr>
+            <tr><td>黑马</td><td>"东@"系列指标，强势启动参考。</td></tr>
+            <tr><td>弘历背离王</td><td>"东@"系列指标，价线与指标背离提示。</td></tr>
+            <tr><td>弘历飞天线</td><td>"东@"系列指标（随机指标系变体）。</td></tr>
+            <tr><td>龙头趋势</td><td>"东@"系列指标，趋势强度参考。</td></tr>
+            <tr><td>自定义指标示例</td><td>自定义 TradingView 指标的开发 Demo（双均线示例），供二次开发参考。</td></tr>
+          </tbody>
+        </table>
+        <p style="color:#999;font-size:12px;">"东@"系列为通达信/东方财富风格指标的移植版，仅供参考，不构成投资建议。</p>
+      </div>
+    </div>
+
+    <div class="layui-colla-item">
+      <h2 class="layui-colla-title">七、内置策略（回测可选）</h2>
+      <div class="layui-colla-content">
+        <table class="doc-table layui-table">
+          <thead><tr><th style="width:250px;">策略（strategy 包内文件）</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>strategy_demo</td><td>策略 Demo：笔买卖点 + 笔停顿过滤，以缠论K线第二根高低点做止损。新策略开发的参考模板。</td></tr>
+            <tr><td>strategy_a_3mmd</td><td>多周期（高低两个级别，如 d/30m），只做三类买卖点。</td></tr>
+            <tr><td>strategy_a_d_mmd_test</td><td>沪深A股日线级别买卖点。</td></tr>
+            <tr><td>strategy_a_single_all_mmd</td><td>股票单周期：根据当前笔在线段中枢中的位置，按笔的买卖点操作（需上证指数数据）。</td></tr>
+            <tr><td>strategy_a_xd_trade_model</td><td>股票多周期（推荐 d/30m/5m）：线段交易模式，博线段转折。</td></tr>
+            <tr><td>strategy_bc</td><td>笔和段双级别背驰策略（单周期）。</td></tr>
+            <tr><td>strategy_custom_level_mla</td><td>期货：低级别K线合成高级别K线，多级别分析判断高级别笔是否完成；高级别笔买卖点 + 低级别盘整/趋势背驰开仓。</td></tr>
+            <tr><td>strategy_futures_xd_mmd</td><td>期货：线段买卖点。</td></tr>
+            <tr><td>strategy_futures_xd_zs</td><td>期货中枢操作法：中枢下方向下线段完成且笔不创新低则做多（上方对称做空），见好就收。</td></tr>
+            <tr><td>strategy_last_zs_3mmd</td><td>基于最后一个笔中枢的三类买卖点交易，用线段与强分析过滤。</td></tr>
+            <tr><td>strategy_multiple_zs_mmds</td><td>多类型中枢（策略 demo）：多种中枢计算同时出现买卖点才开仓，任一出现买卖点/背驰即退出。</td></tr>
+            <tr><td>strategy_son_level_1mmd</td><td>多周期：高级别出现买卖点/背驰，且低级别出现一、二类买卖点共振开仓；平仓反向。</td></tr>
+            <tr><td>strategy_test</td><td>策略测试类（开发调试用）。</td></tr>
+            <tr><td>strategy_xd_mmd</td><td>沪深线段买卖点。</td></tr>
+            <tr><td>strategy_zs_tupo</td><td>中枢突破策略（仿 B 站教程）：日线+30分钟两个级别，使用 30 分钟线段中枢，适合日线及以上大周期。</td></tr>
+            <tr><td>strategy_zsd_xd_bi_1mmd</td><td>任意市场单周期：递归做走势段信号，根据低级别一类买卖点开仓；平仓反向。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="layui-colla-item">
+      <h2 class="layui-colla-title">八、回测说明</h2>
+      <div class="layui-colla-content">
+        <ul>
+          <li><b>数据无未来函数</b>：回测逐K线"前缀"喂数据（每根K线时点只能看到历史），缠论结构逐前缀重算，不存在未来数据泄露。</li>
+          <li><b>mode 模式</b>：
+            <span class="tag-code">signal</span> 信号模式——每次开仓使用固定金额，评估信号本身质量；
+            <span class="tag-code">trade</span> 交易模式——按实际资金、仓位与手续费模拟。</li>
+          <li><b>buy_delay_mode 买入时机</b>（防"上帝视角"）：
+            <span class="tag-code">immediate</span> 信号触发当根K线收盘价立即买入（旧行为）；
+            <span class="tag-code">signal_next</span> 信号出现日后一根K线收盘价买入；
+            <span class="tag-code">confirm_next</span>（默认）信号确认（所在笔/段定型）日后一根K线收盘价买入。</li>
+          <li>卖出/止损不受延迟影响，即时执行。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="layui-colla-item">
+      <h2 class="layui-colla-title">九、常用操作提示</h2>
+      <div class="layui-colla-content">
+        <ul>
+          <li>图表顶部按钮：<b>重新加载数据</b> / <b>隐藏标记</b>（临时隐藏买卖点等标记）/ <b>删除标记</b>（删除服务器保存的标记）/ <b>AI预测</b> 系列。</li>
+          <li>右上角菜单：<b>缠论配置项</b>（分型区间、笔规则、中枢类型、买卖点开关等，改动后图表按新配置重算）、<b>切换主题</b>（浅色/深色）、<b>切换图表布局</b>、<b>缠论回测学习</b>。</li>
+          <li>修改前端页面后浏览器需 <b>Ctrl+F5</b> 强制刷新，绕过缓存。</li>
+          <li>图上标记过多时，可在"缠论配置项"中关闭不需要展示的元素（分型/中枢/买卖点/背驰等）。</li>
+        </ul>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script type="text/javascript" src="{{ url_for('static', filename='js/chart_config.js') }}"></script>
+<script>
+// 图例定义：colorKey/widthKey 均指向 CHART_CONFIG（与 charts.js 渲染同源）
+var LEGEND_ITEMS = [
+  { colorKey: "DING", shape: "dot", name: "顶分型",
+    desc: "三根缠论K线中间最高的形态，珊瑚红圆点标在分型极值处，是上笔候选端点。" },
+  { colorKey: "DI", shape: "dot", name: "底分型",
+    desc: "三根缠论K线中间最低的形态，蓝色圆点标在分型极值处，是下笔候选端点。" },
+  { colorKey: "BI", widthKey: "BI", shape: "line", name: "笔",
+    desc: "相邻顶底分型连接的走势单元（细线）。最后一条笔可能未定型，端点会漂移。" },
+  { colorKey: "XD", widthKey: "XD", shape: "line", name: "线段",
+    desc: "由至少三笔构成的更高级别走势单元（中线），特征序列判定。" },
+  { colorKey: "ZSD", widthKey: "ZSD", shape: "line", name: "走势段",
+    desc: "走势递归的更高级别分段（粗线），大级别结构分析用。" },
+  { colorKey: "BI_ZSS", widthKey: "BI_ZSS", shape: "rect", name: "笔中枢",
+    desc: "笔级别中枢：至少三笔重叠的价格区间，矩形框表示，浅色填充。" },
+  { colorKey: "XD_ZSS", widthKey: "XD_ZSS", shape: "rect", name: "线段中枢",
+    desc: "线段级别中枢，矩形框表示，颜色与线段一致。" },
+  { colorKey: "ZSD_ZSS", widthKey: "ZSD_ZSS", shape: "rect", name: "走势段中枢",
+    desc: "走势段级别中枢，矩形框表示，颜色与走势段一致。" },
+  { colorKey: "BCS", textColorKey: "BC_TEXT", shape: "balloon", name: "背驰",
+    sample: "笔:BI,pz",
+    desc: "力度衰竭标记（气泡）：BI=笔背驰，PZ=盘整背驰，QS=趋势背驰，可组合显示。鼠标悬浮买卖点可看发现日/确认日。" },
+  { colorKey: "MMD_UP", shape: "arrowUp", name: "买点（已确认）",
+    sample: "笔:1B",
+    desc: "向上的买点箭头（珊瑚红）：一/二/三类及类二类/类三类买点，文字加粗标在箭头处。" },
+  { colorKey: "MMD_DOWN", shape: "arrowDown", name: "卖点（已确认）",
+    sample: "笔:1S",
+    desc: "向下的卖点箭头（蓝色）：一/二/三类及类二类/类三类卖点。" },
+  { colorKey: "MMD_UNDONE", shape: "arrowUp", name: "待确认信号",
+    sample: "笔:3B?",
+    desc: "信号所在笔/段尚未定型（未确认）：整支箭头红色、文字带\"?\"，可能随后续行情漂移或消失；确认后恢复买/卖颜色。" },
+  { colorKey: "AI_PRED", shape: "band", name: "AI 预测区带",
+    desc: "AI 预测功能绘制的价格区间带（紫色），由图表顶部 AI预测 按钮触发。" },
+  { shape: "tooltip", name: "信号悬浮提示",
+    desc: "鼠标十字线移到买卖点所在K线时显示：信号名称、发现日（信号生日）、确认日（未确认显示\"?\"）。深色浮层独立于主题。" },
+];
+
+// 渲染单个图例 swatch（返回 DOM，颜色一律取自 CHART_CONFIG）
+function renderSwatch(item) {
+  var C = CHART_CONFIG.COLORS;
+  var W = CHART_CONFIG.LINE_WIDTHS;
+  var td = document.createElement("td");
+  var box = document.createElement("div");
+  box.className = "legend-swatch";
+  var el;
+  if (item.shape === "dot") {
+    el = document.createElement("span");
+    el.className = "swatch-dot";
+    el.style.background = C[item.colorKey];
+    el.style.border = "2px solid " + C[item.colorKey];
+  } else if (item.shape === "line") {
+    el = document.createElement("div");
+    el.className = "swatch-line";
+    el.style.height = W[item.widthKey] + "px";
+    el.style.background = C[item.colorKey];
+    el.style.borderRadius = "2px";
+  } else if (item.shape === "rect") {
+    el = document.createElement("div");
+    el.className = "swatch-rect";
+    el.style.border = W[item.widthKey] + "px solid " + C[item.colorKey];
+    el.style.background = C[item.colorKey];
+    el.style.opacity = 0.28; // 图表上中枢填充 transparency 95（5% 不透明度），此处适当提高以便查看
+  } else if (item.shape === "balloon") {
+    el = document.createElement("span");
+    el.className = "swatch-balloon";
+    el.style.background = C[item.colorKey];
+    el.style.color = C[item.textColorKey];
+    el.textContent = item.sample;
+  } else if (item.shape === "arrowUp" || item.shape === "arrowDown") {
+    el = document.createElement("span");
+    el.className = "swatch-arrow";
+    el.style.color = C[item.colorKey];
+    el.textContent = (item.shape === "arrowUp" ? "▲ " : "▼ ") + item.sample;
+  } else if (item.shape === "band") {
+    el = document.createElement("div");
+    el.className = "swatch-band";
+    el.style.background = C[item.colorKey];
+  } else if (item.shape === "tooltip") {
+    // 与 charts.js initMmdTooltip 的内联样式一致（深色浮层，双主题通用）
+    el = document.createElement("div");
+    el.className = "swatch-tooltip";
+    el.style.color = "#d1d4dc";
+    el.style.background = "rgba(20,24,33,0.95)";
+    el.style.border = "1px solid #434651";
+    el.innerHTML = "信号：笔:1B<br/>发现日：2024-09-18<br/>确认日：2024-10-10";
+  }
+  box.appendChild(el);
+  td.appendChild(box);
+  return td;
+}
+
+function renderLegend() {
+  var tbody = document.getElementById("legend-tbody");
+  LEGEND_ITEMS.forEach(function (item) {
+    var tr = document.createElement("tr");
+    tr.appendChild(renderSwatch(item));
+    var tdName = document.createElement("td");
+    tdName.textContent = item.name;
+    var tdDesc = document.createElement("td");
+    tdDesc.textContent = item.desc;
+    tr.appendChild(tdName);
+    tr.appendChild(tdDesc);
+    tbody.appendChild(tr);
+  });
+}
+
+// 图例自检：图例定义 ↔ CHART_CONFIG ↔ 实际渲染 DOM 三方一致性
+function selfCheck() {
+  var problems = [];
+  var C = CHART_CONFIG.COLORS;
+  var W = CHART_CONFIG.LINE_WIDTHS;
+  var colorKeys = Object.keys(C);
+  var legendColorKeys = [];
+
+  LEGEND_ITEMS.forEach(function (item) {
+    if (item.colorKey) {
+      legendColorKeys.push(item.colorKey);
+      if (C[item.colorKey] === undefined) {
+        problems.push("图例【" + item.name + "】引用了不存在的颜色 key: " + item.colorKey);
+      }
+    }
+    if (item.textColorKey) {
+      // 文字颜色（如气泡文字色 BC_TEXT）同样在图例中展示，计入覆盖
+      legendColorKeys.push(item.textColorKey);
+      if (C[item.textColorKey] === undefined) {
+        problems.push("图例【" + item.name + "】引用了不存在的文字颜色 key: " + item.textColorKey);
+      }
+    }
+    if (item.widthKey && W[item.widthKey] === undefined) {
+      problems.push("图例【" + item.name + "】引用了不存在的线宽 key: " + item.widthKey);
+    }
+  });
+
+  // 反向检查：配置中的每种颜色都必须有对应图例
+  colorKeys.forEach(function (k) {
+    if (legendColorKeys.indexOf(k) < 0) {
+      problems.push("配置颜色 " + k + " (" + C[k] + ") 未在图例中展示，请补充图例项");
+    }
+  });
+
+  // 渲染后校验：图例 DOM 实际使用的颜色与配置逐个比对
+  var swatches = document.querySelectorAll("#legend-tbody .legend-swatch");
+  if (swatches.length !== LEGEND_ITEMS.length) {
+    problems.push("图例行数 " + swatches.length + " 与定义数 " + LEGEND_ITEMS.length + " 不一致");
+  }
+  LEGEND_ITEMS.forEach(function (item, idx) {
+    if (!item.colorKey) return;
+    var box = swatches[idx];
+    if (!box) return;
+    var el = box.firstChild;
+    var actual = el.style.background || el.style.color || el.style.borderTopColor || "";
+    actual = actual.replace(/\s+/g, "").toLowerCase();
+    var expected = C[item.colorKey].toLowerCase();
+    if (actual.indexOf(expected) < 0) {
+      problems.push("图例【" + item.name + "】实际渲染颜色 " + actual + " 与配置 " + expected + " 不一致");
+    }
+  });
+
+  // 结果面板
+  var body = document.getElementById("legend-check-body");
+  var html = "";
+  if (problems.length === 0) {
+    html += '<div class="check-ok">✓ 全部通过：' + LEGEND_ITEMS.length + ' 个图例项，覆盖配置中的全部 ' + colorKeys.length + ' 种颜色，图例渲染颜色与图表渲染配置（chart_config.js）逐项一致。</div>';
+  } else {
+    html += '<div class="check-bad">✗ 发现 ' + problems.length + ' 个问题：</div><ul>';
+    problems.forEach(function (p) { html += '<li class="check-bad">' + p + '</li>'; });
+    html += '</ul>';
+  }
+  html += '<div style="color:#999;font-size:12px;margin-top:6px;">自检范围：① 每个图例引用的颜色/线宽 key 均存在于 CHART_CONFIG；② CHART_CONFIG.COLORS 中每种颜色都有图例展示（无遗漏）；③ 图例 DOM 实际渲染的颜色与配置值逐项相等。</div>';
+  body.innerHTML = html;
+  if (problems.length > 0) console.warn("图例自检未通过", problems);
+}
+
+$(function () {
+  if (typeof CHART_CONFIG === "undefined") {
+    $("#legend-check-body").html('<div class="check-bad">✗ 加载 chart_config.js 失败，无法进行图例自检</div>');
+    return;
+  }
+  renderLegend();
+  selfCheck();
+});
+</script>
+</body>
+</html>
