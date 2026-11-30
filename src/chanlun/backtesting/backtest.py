@@ -104,6 +104,9 @@ class BackTest:
             fee_rate=self.fee_rate,
             max_pos=self.max_pos,
             log=self.log.info,
+            # 买入延迟模式：immediate 触发当根K线立即买入；signal_next 信号出现日后一根K线买入；
+            # confirm_next 信号确认（所在笔/段定型）日后一根K线买入（默认）
+            buy_delay_mode=config.get("buy_delay_mode", "confirm_next"),
         )
         self.trader.set_strategy(self.strategy)
         self.datas = BackTestKlines(
@@ -360,7 +363,7 @@ class BackTest:
                 # 整理并汇总资金变动历史
             try:
                 bh_df = pd.DataFrame(balance_history.values())
-                bh_df = bh_df.T.sort_index().fillna(method="ffill").fillna(0)
+                bh_df = bh_df.T.sort_index().ffill().fillna(0)
                 self.trader.balance_history = bh_df.sum(axis=1)
             except Exception:  # noqa: BLE001
                 self.log.error("合并资金历史记录异常")

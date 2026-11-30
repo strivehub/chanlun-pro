@@ -23,6 +23,7 @@ class BackTestTrader(Trader):
         fee_rate=0.0005,
         max_pos=10,
         log=None,
+        buy_delay_mode="confirm_next",
     ):
         """
         交易者初始化
@@ -31,10 +32,16 @@ class BackTestTrader(Trader):
         :param market: 市场 (a 沪深 us 美股  hk 香港  currency 数字货币 futures 期货)
         :param init_balance: 初始资金
         :param fee_rate: 手续费比例
+        :param buy_delay_mode: 买入延迟模式 (回测 signal/trade 模式生效)
+            immediate 信号触发当根K线收盘价立即买入（旧行为）
+            signal_next 信号出现日后一根K线收盘价买入
+            confirm_next 信号确认（所在笔/段 is_done 定型）日后一根K线收盘价买入（默认）
         """
 
         if mode not in ["signal", "trade", "real", "online"]:
             raise RuntimeError("mode 参数错误")
+        if buy_delay_mode not in ["immediate", "signal_next", "confirm_next"]:
+            raise RuntimeError("buy_delay_mode 参数错误，可选 immediate/signal_next/confirm_next")
 
         # 策略基本信息
         self.name = name
@@ -61,6 +68,11 @@ class BackTestTrader(Trader):
             self.can_short = True
 
         self.allow_mmds = None
+
+        # 买入延迟模式，回测下避免上帝视角（信号未确认即买入）
+        self.buy_delay_mode = buy_delay_mode
+        # 等待执行的延迟买入队列 [{'code', 'opt', 'key', 'first_date', 'confirm_date'}]
+        self.pending_buy_opts: list[dict] = []
 
         # 资金情况
         self.balance = init_balance if mode == "trade" else 0
@@ -316,6 +328,95 @@ class BackTestTrader(Trader):
             return self.get_opt_close_uids(code, mmd, allow_close_uids[code])
         return ["clear"]
 
+    def _find_signal_line(self, code, mmd: str):
+        """
+        在当前缠论数据中，反查携带指定买卖点的最后一笔/段，用于判断信号是否已确认（定型）
+        找不到返回 None
+        """
+        try:
+            cd = self.datas.get_cl_data(code, self.datas.frequencys[0])
+        except Exception:  # noqa: BLE001
+            return None
+        for lines in [cd.get_bis(), cd.get_xds()]:
+            for line in lines[::-1]:
+                if mmd in line.line_mmds():
+                    return line
+        return None
+
+    def _delay_buy_opt(self, code, opt: Operation) -> bool:
+        """
+        按照买入延迟模式，将 buy 操作放入延迟队列
+        返回 True 表示已入队（本次不执行），False 表示按原逻辑立即执行
+        """
+        if (
+            self.buy_delay_mode == "immediate"
+            or self.mode not in ["signal", "trade"]
+            or opt.opt != "buy"
+        ):
+            return False
+        _key = f"{opt.open_uid}:{opt.key}"
+        # 已在延迟队列中，不重复入队
+        for p in self.pending_buy_opts:
+            if p["code"] == code and p["key"] == _key:
+                return True
+        # 已持仓且加满仓的，不入队（execute 中也会被拦截）
+        if (
+            opt.open_uid in self.positions.keys()
+            and self.positions[opt.open_uid].now_pos_rate >= 1
+        ):
+            return False
+        now_dt = self.get_now_datetime()
+        self.pending_buy_opts.append(
+            {
+                "code": code,
+                "opt": opt,
+                "key": _key,
+                "first_date": now_dt,
+                # signal_next：信号出现日的下一根K线执行
+                # confirm_next：等待信号线定型后，下一根K线执行
+                "confirm_date": now_dt
+                if self.buy_delay_mode == "signal_next"
+                else None,
+            }
+        )
+        self._print_log(
+            f"[{code} - {now_dt}] // {opt.mmd} 买入信号进入延迟队列（模式: {self.buy_delay_mode}），原因： {opt.msg}"
+        )
+        return True
+
+    def _process_pending_buys(self, code):
+        """
+        每根K线循环时处理延迟买入队列：
+        confirm_next 模式下，检查信号线是否已定型（is_done），定型当日记录确认日，下一根K线收盘价执行
+        找不到信号线的（如背驰类信号），按信号出现日兜底
+        """
+        if self.buy_delay_mode == "immediate":
+            return
+        now_dt = self.get_now_datetime()
+        remains = []
+        for p in self.pending_buy_opts:
+            if p["code"] != code:
+                remains.append(p)
+                continue
+            if p["confirm_date"] is None:
+                line = self._find_signal_line(code, p["opt"].mmd)
+                if line is not None and line.is_done():
+                    # 信号线已定型，当前K线即确认日
+                    p["confirm_date"] = now_dt
+                    self._print_log(
+                        f"[{code} - {now_dt}] // {p['opt'].mmd} 买入信号已确认（信号线定型），下一根K线执行买入"
+                    )
+                elif line is None:
+                    # 找不到对应信号线，按信号出现日兜底
+                    p["confirm_date"] = p["first_date"]
+            if p["confirm_date"] is not None and now_dt > p["confirm_date"]:
+                # 确认日的下一根K线，执行买入（成交价为当前K线收盘价）
+                self.execute(code, p["opt"], None)
+            else:
+                remains.append(p)
+        self.pending_buy_opts = remains
+        return
+
     # 运行的唯一入口
     def run(self, code, is_filter=False):
         # 如果设置开始执行时间，并且当前时间小于等于设置的时间，则不执行策略
@@ -324,6 +425,9 @@ class BackTestTrader(Trader):
             and self.begin_run_dt >= self.get_now_datetime()
         ):
             return True
+
+        # 处理延迟买入队列（确认日/出现日的下一根K线执行）
+        self._process_pending_buys(code)
 
         # 优先检查持仓情况
         for pos in self.positions.values():
@@ -366,6 +470,9 @@ class BackTestTrader(Trader):
             if is_filter:
                 # 如果是过滤模式，将操作记录到缓冲区，等待批量执行
                 self.buffer_opts.append(opt)
+            elif self._delay_buy_opt(code, opt):
+                # 按买入延迟模式入队，等待信号确认后执行
+                continue
             else:
                 self.execute(code, opt, None)
 
@@ -381,6 +488,8 @@ class BackTestTrader(Trader):
         执行缓冲区的操作
         """
         for opt in self.buffer_opts:
+            if self._delay_buy_opt(opt.code, opt):
+                continue
             self.execute(opt.code, opt, None)
         self.buffer_opts = []
 
