@@ -1332,6 +1332,12 @@ def create_app(test_config=None):
     def jobs():
         return render_template("jobs.html", jobs=list(scheduler.my_task_list.values()))
 
+    @app.route("/help")
+    @login_required
+    def help_page():
+        # 指标/符号/策略说明页（图例颜色与图表渲染同源于 chart_config.js）
+        return render_template("help.html")
+
     @app.route("/xuangu/task_list/<market>")
     @login_required
     def xuangu_task_list(market):
