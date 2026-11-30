@@ -216,6 +216,10 @@ class ExchangeTDX(Exchange):
         # 周线数据，使用日线复权后的数据进行合并，所以多请求点数据
         if frequency == "w":
             args["pages"] = 12
+        # 日线数据从上市日开始获取（TDX 服务器保存全部历史日线，约 8000 根以内，
+        # 12*700=8400 可覆盖 A 股全部上市历史），与官方站从上市起算的口径一致
+        if frequency == "d":
+            args["pages"] = 12
 
         market, tdx_code, _type = self.to_tdx_code(code)
         if market is None or _type is None:
@@ -700,8 +704,11 @@ class ExchangeTDX(Exchange):
                     ],
                     axis=1,
                 )
-                data["if_trade"].fillna(value=0, inplace=True)
-                data = data.fillna(method="ffill")
+                # 注意：pandas 3.x 中 df["col"].fillna(..., inplace=True) 链式赋值会静默失效，
+                # 必须直接赋值，否则 xdxr 合成行 if_trade 保持 NaN，被下方 ffill 填成 1，
+                # 导致除权前一交易日出现重复的原始价孪生行
+                data["if_trade"] = data["if_trade"].fillna(value=0)
+                data = data.ffill()
                 data = pd.concat(
                     [
                         data,

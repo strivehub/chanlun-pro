@@ -196,7 +196,8 @@ class ExchangeBaostock(Exchange):
                 new_kline = pd.concat([new_kline, dk], ignore_index=True)
             kline = new_kline.sort_values("date")
 
-        kline.loc[:, "date"] = kline["date"].dt.tz_localize(self.tz)
+        if getattr(kline["date"].dt, "tz", None) is None:
+            kline["date"] = kline["date"].dt.tz_localize(self.tz)
         return kline[["code", "date", "open", "close", "high", "low", "volume"]]
 
     @staticmethod

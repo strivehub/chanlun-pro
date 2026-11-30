@@ -6,6 +6,44 @@ from chanlun.exchange.exchange import Exchange
 g_exchange_obj = {}
 
 
+def _create_a_exchange(source: str) -> Exchange:
+    """按名称创建沪深A股交易所对象"""
+    if source == "tdx":
+        from chanlun.exchange.exchange_tdx import ExchangeTDX
+
+        return ExchangeTDX()
+    if source == "futu":
+        from chanlun.exchange.exchange_futu import ExchangeFutu
+
+        return ExchangeFutu()
+    if source == "baostock":
+        from chanlun.exchange.exchange_baostock import ExchangeBaostock
+
+        return ExchangeBaostock()
+    if source == "db":
+        from chanlun.exchange.exchange_db import ExchangeDB
+
+        return ExchangeDB(Market.A.value)
+    if source == "qmt":
+        from chanlun.exchange.exchange_qmt import ExchangeQMT
+
+        return ExchangeQMT()
+    if source == "tdx_quant":
+        from chanlun.exchange.exchange_tdx_quant import ExchangeTDXQuant
+
+        return ExchangeTDXQuant(Market.A)
+    raise Exception(f"不支持的沪深交易所 {source}")  # noqa: TRY002
+
+
+def _exchange_healthy(ex: Exchange) -> bool:
+    """创建后做一次轻量取数校验，失败则认为该行情源不可用（触发兜底切换）"""
+    try:
+        df = ex.klines(ex.default_code(), "d")
+        return df is not None and len(df) > 0
+    except Exception:
+        return False
+
+
 def get_exchange(market: Market) -> Exchange:
     """
     获取市场的交易所对象，根据config配置中设置的进行获取
@@ -14,34 +52,35 @@ def get_exchange(market: Market) -> Exchange:
     if market.value in g_exchange_obj:
         return g_exchange_obj[market.value]
 
+    # 企业网络可能封锁行情端口，先按需启用代理隧道（幂等）
+    from chanlun import net_proxy
+
+    net_proxy.setup_proxy_tunnel()
+
     if market == Market.A:
-        # 沪深 A股 交易所
-        if config.EXCHANGE_A == "tdx":
-            from chanlun.exchange.exchange_tdx import ExchangeTDX
-
-            g_exchange_obj[market.value] = ExchangeTDX()
-        elif config.EXCHANGE_A == "futu":
-            from chanlun.exchange.exchange_futu import ExchangeFutu
-
-            g_exchange_obj[market.value] = ExchangeFutu()
-        elif config.EXCHANGE_A == "baostock":
-            from chanlun.exchange.exchange_baostock import ExchangeBaostock
-
-            g_exchange_obj[market.value] = ExchangeBaostock()
-        elif config.EXCHANGE_A == "db":
-            from chanlun.exchange.exchange_db import ExchangeDB
-
-            g_exchange_obj[market.value] = ExchangeDB(Market.A.value)
-        elif config.EXCHANGE_A == "qmt":
-            from chanlun.exchange.exchange_qmt import ExchangeQMT
-
-            g_exchange_obj[market.value] = ExchangeQMT()
-        elif config.EXCHANGE_A == "tdx_quant":
-            from chanlun.exchange.exchange_tdx_quant import ExchangeTDXQuant
-
-            g_exchange_obj[market.value] = ExchangeTDXQuant(Market.A)
-        else:
-            raise Exception(f"不支持的沪深交易所 {config.EXCHANGE_A}")  # noqa: TRY002
+        # 沪深 A股 交易所：主行情源初始化或取数校验失败时，按兜底顺序切换
+        sources = [config.EXCHANGE_A] + [
+            s
+            for s in getattr(config, "EXCHANGE_A_FALLBACKS", ["baostock", "db"])
+            if s != config.EXCHANGE_A
+        ]
+        errors = []
+        for src in sources:
+            try:
+                ex = _create_a_exchange(src)
+                if not _exchange_healthy(ex):
+                    errors.append(f"{src}: 行情数据获取校验失败")
+                    continue
+                g_exchange_obj[market.value] = ex
+                if src != config.EXCHANGE_A:
+                    print(
+                        f"[exchange] 沪深行情源 {config.EXCHANGE_A} 不可用，"
+                        f"已兜底切换到 {src}"
+                    )
+                return ex
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"{src}: {e}")
+        raise Exception("沪深交易所全部不可用：" + "; ".join(errors))  # noqa: TRY002
 
     elif market == Market.HK:
         # 港股 交易所
