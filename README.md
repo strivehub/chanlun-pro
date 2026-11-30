@@ -1,4 +1,4 @@
-# 缠论市场 WEB 分析工具
+# 缠论市场 WEB 分析工具（开源自研引擎版）
 
 ---
 
@@ -18,8 +18,8 @@ These components are not source-available. Running them requires a separately gr
 machine-bound licence key. No permission is granted to decrypt, reverse-engineer, reimplement,
 extract or redistribute them, in whole or in part.
 
-> 上述 `src/chanlun/core/**` 与 `src/pyarmor_runtime_*/**` 为专有组件，**不在** Apache-2.0
-> 授权范围内，需单独获取与本机绑定的授权文件方可运行。
+> 上述 `src/chanlun/core/**` 与 `src/pyarmor_runtime_*/**` 为官方专有组件，不在 Apache-2.0 授权范围内。
+> **本工程内置的开源自研引擎（`CL_ENGINE=opensource`）不依赖上述组件，无需授权文件即可运行全部功能。**
 
 ---
 
@@ -41,6 +41,73 @@ extract or redistribute them, in whole or in part.
 
 [更新日志](https://chanlun-pro.readthedocs.io/UPDATE/)
 
+---
+
+## 本版本亮点：开源自研缠论引擎，无需注册授权
+
+本工程在官方版本基础上，完整实现了一套**开源自研缠论引擎**（`CL_ENGINE=opensource`），
+**不依赖 `pyarmor.rkey` 授权文件，无需注册即可使用全部功能**：
+
+* **免授权运行**：设置环境变量 `CL_ENGINE=opensource`，`src/chanlun/cl.py` 分发器自动切换到开源自研引擎，
+  无需申请/放置任何授权文件；
+* **高精度对齐官方引擎**：与官方在线引擎逐票比对 **300 个样本**（100 只股票 × 日/周/30分钟 三周期），
+  五项核心指标——笔（bi）、线段（xd）、中枢（zs）、买卖点（mmd）、背驰（bc）——**全部 ≥98% 一致**，
+  其中日线笔/线段/中枢/买卖点达 100%（详见 `tests/batch_validate_official.py` 与 `tests/batch_validate_result_3f.csv`）；
+* **模块化引擎架构**：引擎按领域拆分为 `src/chanlun/cl_engine/` 包
+  （`klines` / `bi` / `utils` / `xd` / `zs` / `mmd` / `idx` 七个 Mixin），
+  `cl_opensource.py` 作为组合根门面组装 `CL` 类，结构清晰、易于阅读与二次开发
+  （设计说明见根目录 `重构设计方案.md`）；
+* **图表"待确认"信号标记**：尚未确认的笔/线段/买卖点以红色 `?` 标记，悬浮显示发现日与确认日，
+  避免把未确认信号当作既成事实；
+* **回测买入时机可选**：`buy_delay_mode` 支持 `immediate` / `signal_next` / `confirm_next` 三种模式
+  （默认 `confirm_next`，即信号确认后才买入），回测更贴近真实可成交时点；
+* **指标说明页面**：Web 端 `/help` 提供各缠论指标的图例与说明，图例与图表配置同源
+  （`web/chanlun_chart/cl_app/static/js/chart_config.js`），并内置图例自检面板。
+
+### 快速开始
+
+```bash
+# 1. 安装依赖（建议使用虚拟环境）
+pip install -r requirements.txt
+
+# 2. 以开源引擎启动 Web 服务（无需任何授权文件）
+# Windows
+set CL_ENGINE=opensource
+python web/chanlun_chart/app.py
+# Linux / macOS
+CL_ENGINE=opensource python web/chanlun_chart/app.py
+
+# 3. 浏览器访问 http://127.0.0.1:9900
+```
+
+也可以直接使用 `windows_run.bat`（Windows）或 `install_linux.sh` / `install_mac.sh` 一键安装运行，
+只需保证启动前设置了 `CL_ENGINE=opensource` 环境变量。
+
+### 工程结构速览
+
+```
+src/chanlun/
+├── cl.py                 # 引擎分发器：CL_ENGINE=opensource 时切换到开源自研引擎
+├── cl_opensource.py      # 开源引擎组合根：CL 类门面 + 默认配置
+├── cl_engine/            # 开源引擎实现（按领域拆分的七个 Mixin）
+│   ├── klines.py         #   K线包含关系合并
+│   ├── bi.py             #   分型与笔
+│   ├── xd.py             #   线段（官方算法移植）
+│   ├── zs.py             #   中枢
+│   ├── mmd.py            #   买卖点
+│   ├── idx.py            #   MACD 等指标
+│   └── utils.py          #   公共工具
+├── cl_bi_replica.py      # 官方笔构造复刻参照（黑盒对照基准，保持单文件不动）
+├── exchange/             # 行情数据源（TDX/baostock/qmt 等）
+├── backtesting/          # 回测框架（含 buy_delay_mode 买入时机）
+└── ...
+web/chanlun_chart/        # Flask Web 服务（默认端口 9900）
+tests/                    # 回归与精度验证脚本
+```
+
+---
+
+## 功能特性
 
 * 缠论图表展示
 * 支持市场 : 沪深股市、港股、美股、国内期货、纽约期货、外汇、数字货币 (有数据源皆可接入)
@@ -53,28 +120,6 @@ extract or redistribute them, in whole or in part.
 * VNPY 策略与实盘支持
 * 掘金量化回测与仿真
 * TradingView 图表
-
-
-### AI 自动安装（复制提示词给 AI）
-
-配套 AI 安装文档：<https://gitee.com/wang-student/chanlun-pro/raw/master/AI-INSTALL.md>
-
-把下面整段提示词复制给具备终端与文件操作能力的 AI（如 Claude Code、Cursor、Codex），它会自动完成安装、启动与验收：
-
-```text
-请阅读并严格遵守以下安装文档，在我的机器上安装并运行 chanlun-pro：
-https://gitee.com/wang-student/chanlun-pro/raw/master/AI-INSTALL.md
-
-执行要求：
-1. 先完整阅读文档，确认我的系统/架构在支持矩阵内（§2.1），再按 Gate 0 → Gate 6 顺序执行，每道 Gate 验收通过后再继续；
-2. 开工前先向我确认文档 §2.4 的 5 个问题（授权文件、访问范围、端口、数据库、是否常驻）；
-3. 授权文件 src/pyarmor_runtime_005445/pyarmor.rkey 必须由我提供；缺失时停下来向我要，不要伪造或绕过；
-4. 安装完成后按文档 §5 验收，并把访问地址、启动命令、日志位置、验收结果发给我；
-5. 遇到文档 §7 排查表解决不了的问题，把完整报错和已执行命令发给我；不要修改核心加密代码。
-```
-
-> AI 唯一无法自动完成的是**授权文件**（`pyarmor.rkey`）：请先按[授权方式](https://chanlun-pro.readthedocs.io/licensing/)申请，把文件交给 AI 后，其余步骤（克隆、环境、配置、启动、验收）均可自动完成。默认使用 SQLite，无需 MySQL/Redis。
-
 
 ### 在线网站与本地部署的区别
 
@@ -89,8 +134,7 @@ https://gitee.com/wang-student/chanlun-pro/raw/master/AI-INSTALL.md
 | 周期 | 基础周期(1m/5m/15m/30m/60m/d等) | 更多可自定义周期数据 |
 | K线 | 2000-2500 根 | 无限制 |
 | 数据延迟 | 1分钟内(纽约期货10分钟延迟) | 大多数数据源是实时行情(可加入自己数据源) |
-| 价格 | 时长订阅收费 | 一次付费，终身受用 |
-
+| 价格 | 时长订阅收费 | 免费（开源自研引擎，无需授权） |
 
 ### 项目中的计算方法
 
@@ -98,7 +142,8 @@ https://gitee.com/wang-student/chanlun-pro/raw/master/AI-INSTALL.md
 
 再根据下一根K线数据，更新以上缠论数据；
 
-如已经是形成并确认的分型、笔、线段、中枢、走势段等，后续无特殊情况，则不会进行变更。
+如已经是形成并确认的分型、笔、线段、中枢、走势段等，后续无特殊情况，则不会进行变更；
+未确认的信号在图表上以红色 `?` 标记（悬浮显示发现日/确认日），`/help` 页面提供全部指标的图例说明与自检。
 
 如上，程序会给出当下的一个背驰或买卖点信息，至于后续行情如何走，有可能确认，也有可能继续延续，最终背驰或买卖点消失；
 
@@ -106,15 +151,19 @@ https://gitee.com/wang-student/chanlun-pro/raw/master/AI-INSTALL.md
 
 这种计算方式，可以很方便实现增量更新，process_klines 方法可以一直喂数据，内部会判断，已处理的不会重新计算，新K线会重复以上的计算步骤；
 
-在进行策略回测的时候，采用以上的增量计算，可以大大缩减计算时间，从而提升回测的效率。
+在进行策略回测的时候，采用以上的增量计算，可以大大缩减计算时间，从而提升回测的效率；
+回测买入时机由 `buy_delay_mode` 控制（`immediate` / `signal_next` / `confirm_next`），避免使用未来数据成交。
+
+### 精度验证
+
+引擎以官方在线引擎为基准做了系统性批量比对（`tests/batch_validate_official.py`）：
+随机抽取 100 只A股，对 日/周/30分钟 三个周期共 300 个样本，
+逐票比对笔、线段、中枢、买卖点、背驰五项指标，**全部 ≥98% 一致**（日线笔/线段/中枢/买卖点 100%）。
+每次引擎改动可通过 `tests/bi_rep30_cascade.py`（离线 18 样本五指标应 100%）快速回归。
 
 ### 感兴趣可加微信进行了解
 
-**加好友可免费获取20天使用授权**
-
-> 请先阅读安装文档，确保自己能够正常安装后，在添加微信好友；
->
-> 扫码添加作者微信，备注 ：“chanlun-pro 试用”
+> 扫码添加作者微信，备注 ：“chanlun-pro”
 
 ### 作者微信
 
@@ -127,8 +176,6 @@ https://gitee.com/wang-student/chanlun-pro/raw/master/AI-INSTALL.md
 ### 在线网站【缠论交易园】飞书交流群
 
 ![飞书](cookbook/docs/img/feishu.jpg)
-
-
 
 ### 实际运行效果展示
 
@@ -153,5 +200,3 @@ https://gitee.com/wang-student/chanlun-pro/raw/master/AI-INSTALL.md
 ![策略回测结果查看](cookbook/docs/img/back_test_5.png)
 
 ![监控任务管理](cookbook/docs/img/check.png)
-
-
