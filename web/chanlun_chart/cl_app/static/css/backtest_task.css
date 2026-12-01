@@ -1,0 +1,317 @@
+/* === 策略回测任务中心 ===
+ * 颜色统一走 layui 主题变量（--lay-color-*）：
+ * 本工程所有模板都无条件加载 layui-theme-dark.css（:root 变量整体覆盖），
+ * 因此不能硬编码浅色背景——否则暗色主题下浅字白底不可见。
+ */
+.bt-task-wrap {
+  padding: 12px 16px 24px;
+  max-width: 1700px;
+  margin: 0 auto;
+}
+
+.bt-task-wrap .layui-tab-title li {
+  font-size: 15px;
+}
+
+/* 工具栏 */
+.bt-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.bt-toolbar-hint {
+  color: var(--lay-color-text-3, #888);
+  font-size: 12px;
+}
+
+/* 通用表格 */
+.bt-table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--lay-color-border-2, #eee);
+  border-radius: 4px;
+}
+.bt-task-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  white-space: nowrap;
+  background: var(--lay-color-bg-2, #fff);
+  color: var(--lay-color-text-1, #333);
+}
+.bt-task-table th,
+.bt-task-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--lay-color-border-1, #f0f0f0);
+  text-align: left;
+}
+.bt-task-table th {
+  background: var(--lay-color-bg-3, #f7f8fa);
+  color: var(--lay-color-text-2, #555);
+  font-weight: 600;
+  position: sticky;
+  top: 0;
+}
+.bt-task-table tbody tr:hover {
+  background: var(--lay-color-fill-1, #f9f9f9);
+}
+.bt-empty {
+  text-align: center !important;
+  color: var(--lay-color-text-3, #999);
+  padding: 30px 0 !important;
+}
+
+/* 状态徽章 */
+.bt-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 18px;
+  color: #fff;
+}
+.bt-badge-waiting { background: #909399; }
+.bt-badge-running { background: #ff9800; }
+.bt-badge-success { background: #16b777; }
+.bt-badge-fail    { background: #e54d42; }
+.bt-badge-cancel  { background: #ffb800; color: #333; }
+.bt-badge-interrupt { background: #a0a0a0; }
+
+/* 进度条 */
+.bt-progress {
+  display: inline-block;
+  vertical-align: middle;
+  width: 90px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--lay-color-fill-2, #eee);
+  overflow: hidden;
+  margin-left: 6px;
+}
+.bt-progress-bar {
+  height: 100%;
+  background: #16b777;
+  border-radius: 4px;
+  transition: width 0.4s;
+}
+.bt-progress-num {
+  font-size: 12px;
+  color: var(--lay-color-text-3, #888);
+  margin-left: 4px;
+}
+
+/* 收益红涨绿跌 */
+.bt-up   { color: #e54d42; }
+.bt-down { color: #16b777; }
+
+/* 操作按钮 */
+.bt-op-btn {
+  display: inline-block;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 22px;
+  border-radius: 3px;
+  cursor: pointer;
+  border: 1px solid var(--lay-color-border-2, #d2d2d2);
+  background: var(--lay-color-bg-2, #fff);
+  color: var(--lay-color-text-1, #333);
+  margin-right: 4px;
+}
+.bt-op-btn:hover { border-color: #16b777; color: #16b777; }
+.bt-op-btn.bt-op-danger:hover { border-color: #e54d42; color: #e54d42; }
+.bt-op-btn.bt-op-primary { border-color: #16b777; color: #16b777; }
+
+/* 高亮新任务行 */
+.bt-row-highlight td {
+  background: var(--lay-color-warning-light, #fdf6ec) !important;
+}
+
+/* 新建表单 */
+.bt-add-form {
+  max-width: 760px;
+  padding-top: 8px;
+}
+.bt-form-row {
+  margin-bottom: 14px;
+}
+.bt-form-row .layui-form-label {
+  width: 100px;
+}
+.bt-form-row .layui-input-block {
+  margin-left: 130px;
+}
+.bt-form-row .layui-input-inline {
+  margin-left: 0;
+  margin-right: 10px;
+}
+.bt-form-row em {
+  color: #e54d42;
+  font-style: normal;
+  margin-right: 2px;
+}
+.bt-field-hint {
+  color: var(--lay-color-text-3, #999);
+  font-size: 12px;
+  margin-top: 4px;
+  line-height: 1.5;
+  white-space: normal;
+}
+.bt-strategy-memo {
+  color: var(--lay-color-text-3, #888);
+  font-size: 12px;
+  margin-top: 6px;
+  line-height: 1.6;
+  white-space: normal;
+  padding: 6px 10px;
+  background: var(--lay-color-fill-1, #f7f8fa);
+  border-radius: 4px;
+}
+.bt-freq-box .bt-freq-item {
+  display: inline-block;
+  margin-right: 12px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 13px;
+}
+.bt-freq-box .bt-freq-item input {
+  margin-right: 3px;
+}
+.bt-add-msg {
+  margin-left: 12px;
+  font-size: 13px;
+}
+.bt-add-msg.bt-msg-ok { color: #16b777; }
+.bt-add-msg.bt-msg-err { color: #e54d42; }
+
+/* 结果分析 */
+.bt-result-placeholder {
+  text-align: center;
+  color: var(--lay-color-text-3, #999);
+  padding: 80px 0;
+  font-size: 14px;
+}
+.bt-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.bt-result-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--lay-color-text-1, #333);
+}
+
+/* 指标卡片 */
+.bt-stat-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.bt-stat-card {
+  flex: 1;
+  min-width: 150px;
+  border: 1px solid var(--lay-color-border-2, #eee);
+  border-radius: 6px;
+  padding: 12px 16px;
+  background: var(--lay-color-bg-2, #fff);
+  color: var(--lay-color-text-1, #333);
+}
+.bt-stat-value {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.bt-stat-label {
+  color: var(--lay-color-text-3, #888);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+/* 结果区块 */
+.bt-result-block {
+  margin-bottom: 18px;
+}
+.bt-block-title {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--lay-color-text-1, #333);
+}
+.bt-block-title .bt-block-ops {
+  font-weight: 400;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.bt-block-title.bt-foldable {
+  cursor: pointer;
+}
+.bt-block-title.bt-foldable .layui-icon {
+  transition: transform 0.2s;
+  font-size: 12px;
+}
+.bt-block-title.bt-foldable.bt-fold-open .layui-icon {
+  transform: rotate(90deg);
+}
+
+.bt-equity-chart {
+  width: 100%;
+  height: 460px;
+  border: 1px solid var(--lay-color-border-2, #eee);
+  border-radius: 4px;
+}
+
+/* 分页 */
+.bt-pager {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+.bt-pager .bt-page-btn {
+  min-width: 26px;
+  height: 26px;
+  line-height: 26px;
+  text-align: center;
+  border: 1px solid var(--lay-color-border-2, #d2d2d2);
+  border-radius: 3px;
+  cursor: pointer;
+  padding: 0 6px;
+  background: var(--lay-color-bg-2, #fff);
+  color: var(--lay-color-text-1, #333);
+}
+.bt-pager .bt-page-btn:hover { border-color: #16b777; color: #16b777; }
+.bt-pager .bt-page-btn.bt-page-cur {
+  border-color: #16b777;
+  color: #16b777;
+  font-weight: 600;
+}
+.bt-pager .bt-page-btn.bt-page-disabled {
+  color: var(--lay-color-text-4, #ccc);
+  cursor: not-allowed;
+}
+.bt-pager .bt-page-info { color: var(--lay-color-text-3, #888); margin-left: 8px; }
+
+/* K线 iframe */
+.bt-kline-select {
+  height: 26px;
+  border: 1px solid var(--lay-color-border-2, #d2d2d2);
+  border-radius: 3px;
+  background: var(--lay-color-bg-2, #fff);
+  color: var(--lay-color-text-1, #333);
+  font-size: 12px;
+}
+.bt-kline-frame {
+  width: 100%;
+  height: 640px;
+  border: 1px solid var(--lay-color-border-2, #eee);
+  border-radius: 4px;
+  /* K线 echarts 内容为白底（路由包的 HTML shell 固定白底），iframe 保持白底一致 */
+  background: #fff;
+}

@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <title>策略回测任务中心</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,minimum-scale=1.0" />
+  <link rel="shortcut icon" href="{{ url_for('static', filename='favicon.ico') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/layui.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/layui-theme-dark.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/backtest_task.css') }}?version=1.0.1" />
+</head>
+<body>
+  <div class="bt-task-wrap">
+    <div class="layui-tab layui-tab-brief" lay-filter="btTaskTab">
+      <ul class="layui-tab-title">
+        <li class="layui-this">任务列表</li>
+        <li>新建任务</li>
+        <li id="bt-result-tab-li">结果分析</li>
+      </ul>
+      <div class="layui-tab-content">
+        <!-- Tab1 任务列表 -->
+        <div class="layui-tab-item layui-show">
+          <div class="bt-toolbar">
+            <button class="layui-btn layui-btn-sm" id="bt-btn-refresh">
+              <i class="layui-icon layui-icon-refresh"></i> 刷新
+            </button>
+            <button class="layui-btn layui-btn-sm" id="bt-btn-goto-add">
+              <i class="layui-icon layui-icon-add-1"></i> 新建任务
+            </button>
+            <span class="bt-toolbar-hint" id="bt-list-hint"></span>
+          </div>
+          <div class="bt-table-scroll">
+            <table class="bt-task-table">
+              <thead>
+                <tr>
+                  <th style="min-width:140px">任务名</th>
+                  <th>策略</th>
+                  <th>市场</th>
+                  <th>标的</th>
+                  <th>周期</th>
+                  <th style="min-width:170px">区间</th>
+                  <th style="min-width:120px">状态 / 进度</th>
+                  <th>总收益</th>
+                  <th>最大回撤</th>
+                  <th>胜率</th>
+                  <th>平仓数</th>
+                  <th>耗时</th>
+                  <th>创建时间</th>
+                  <th style="min-width:190px">操作</th>
+                </tr>
+              </thead>
+              <tbody id="bt-task-tbody">
+                <tr><td colspan="14" class="bt-empty">加载中…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Tab2 新建任务 -->
+        <div class="layui-tab-item">
+          <form class="layui-form bt-add-form" id="bt-add-form" lay-filter="btAddForm">
+            <div class="bt-form-row">
+              <label class="layui-form-label">任务名称</label>
+              <div class="layui-input-block">
+                <input type="text" name="task_name" id="bt-f-task-name" autocomplete="off"
+                       class="layui-input" placeholder="留空则自动生成：策略_市场_日期" />
+              </div>
+            </div>
+
+            <div class="bt-form-row">
+              <label class="layui-form-label"><em>*</em>策略</label>
+              <div class="layui-input-block">
+                <select name="strategy_id" id="bt-f-strategy" lay-filter="btFStrategy"></select>
+                <div class="bt-strategy-memo" id="bt-strategy-memo">--</div>
+              </div>
+            </div>
+
+            <div class="bt-form-row">
+              <label class="layui-form-label"><em>*</em>回测模式</label>
+              <div class="layui-input-block">
+                <select name="mode" id="bt-f-mode">
+                  <option value="trade">trade 交易模式（真实资金分配，指标全）</option>
+                  <option value="signal">signal 信号模式（固定金额开仓，快）</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="bt-form-row">
+              <label class="layui-form-label"><em>*</em>市场</label>
+              <div class="layui-input-block">
+                <select name="market" id="bt-f-market" lay-filter="btFMarket">
+                  <option value="a">沪深A股</option>
+                  <option value="hk">港股</option>
+                  <option value="us">美股</option>
+                  <option value="futures">期货</option>
+                  <option value="currency">数字货币</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="bt-form-row">
+              <label class="layui-form-label"><em>*</em>标的代码</label>
+              <div class="layui-input-block">
+                <input type="text" name="codes" id="bt-f-codes" autocomplete="off"
+                       class="layui-input" placeholder="逗号分隔，如：SH.600519,SH.000001" />
+                <div class="bt-field-hint">行情需已入库（回测从本地DB回放），如 SH.600519；基准代码默认取市场指数，可用英文冒号前的输入框下方高级项覆盖</div>
+              </div>
+            </div>
+
+            <div class="bt-form-row">
+              <label class="layui-form-label"><em>*</em>回测周期</label>
+              <div class="layui-input-block" id="bt-freq-box"></div>
+              <div class="bt-field-hint bt-freq-hint">可多选；回测循环周期取最小周期</div>
+            </div>
+
+            <div class="bt-form-row">
+              <label class="layui-form-label"><em>*</em>起止日期</label>
+              <div class="layui-input-inline">
+                <input type="text" name="start_datetime" id="bt-f-start" autocomplete="off"
+                       class="layui-input" placeholder="开始日期" readonly />
+              </div>
+              <div class="layui-form-mid">-</div>
+              <div class="layui-input-inline">
+                <input type="text" name="end_datetime" id="bt-f-end" autocomplete="off"
+                       class="layui-input" placeholder="结束日期" readonly />
+              </div>
+            </div>
+
+            <div class="bt-form-row">
+              <label class="layui-form-label">初始资金</label>
+              <div class="layui-input-inline">
+                <input type="number" name="init_balance" id="bt-f-balance" value="1000000"
+                       class="layui-input" min="10000" step="10000" />
+              </div>
+              <label class="layui-form-label">手续费率</label>
+              <div class="layui-input-inline">
+                <input type="number" name="fee_rate" id="bt-f-fee" value="0.0005"
+                       class="layui-input" min="0" step="0.0001" />
+              </div>
+            </div>
+
+            <div class="bt-form-row">
+              <label class="layui-form-label">最大持仓</label>
+              <div class="layui-input-inline">
+                <input type="number" name="max_pos" id="bt-f-maxpos" value="5"
+                       class="layui-input" min="1" max="50" />
+              </div>
+              <label class="layui-form-label">买入时机</label>
+              <div class="layui-input-inline">
+                <select name="buy_delay_mode" id="bt-f-delay">
+                  <option value="confirm_next">确认日后一根K线买入（默认，规避未来函数）</option>
+                  <option value="signal_next">信号出现后一根K线买入</option>
+                  <option value="immediate">信号当根K线立即买入</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="bt-form-row">
+              <label class="layui-form-label">基准代码</label>
+              <div class="layui-input-block">
+                <input type="text" name="base_code" id="bt-f-base-code" autocomplete="off"
+                       class="layui-input" placeholder="留空使用市场默认指数（循环时间列表来源）" />
+              </div>
+            </div>
+
+            <div class="bt-form-row">
+              <label class="layui-form-label">缠论配置</label>
+              <div class="layui-input-block">
+                <textarea name="cl_config" id="bt-f-cl-config" class="layui-textarea"
+                          placeholder='留空使用市场级默认缠论配置；也可粘贴完整 JSON 覆盖'></textarea>
+              </div>
+            </div>
+
+            <div class="bt-form-row">
+              <div class="layui-input-block">
+                <button type="button" class="layui-btn" id="bt-btn-submit-add">提交任务</button>
+                <span class="bt-add-msg" id="bt-add-msg"></span>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <!-- Tab3 结果分析（P4 组件填充） -->
+        <div class="layui-tab-item">
+          <div id="bt-result-placeholder" class="bt-result-placeholder">
+            在「任务列表」中对已完成的任务点「查看结果」加载分析
+          </div>
+          <div id="bt-result-body" style="display:none">
+            <div class="bt-result-head">
+              <span id="bt-result-title" class="bt-result-title"></span>
+              <button class="layui-btn layui-btn-sm layui-btn-primary" id="bt-result-back">
+                <i class="layui-icon layui-icon-return"></i> 返回列表
+              </button>
+            </div>
+            <!-- 指标卡片 -->
+            <div class="bt-stat-cards" id="bt-result-cards"></div>
+            <!-- 资金曲线 -->
+            <div class="bt-result-block">
+              <div class="bt-block-title">资金曲线</div>
+              <div id="bt-equity-chart" class="bt-equity-chart"></div>
+            </div>
+            <!-- 买卖点分类统计 -->
+            <div class="bt-result-block">
+              <div class="bt-block-title">买卖点分类统计</div>
+              <div class="bt-table-scroll">
+                <table class="bt-task-table" id="bt-mmd-table">
+                  <thead>
+                    <tr>
+                      <th>买卖点</th><th>交易数</th><th>盈利数</th><th>亏损数</th>
+                      <th>胜率</th><th>盈利金额</th><th>亏损金额</th><th>净盈亏</th><th>盈亏比</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bt-mmd-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+            <!-- 持仓明细（服务端分页） -->
+            <div class="bt-result-block">
+              <div class="bt-block-title">
+                持仓明细
+                <span class="bt-block-ops">
+                  <input type="text" id="bt-pos-code-filter" class="layui-input"
+                         placeholder="按代码过滤，如 SH.600519" style="display:inline-block;width:160px" />
+                  <button class="layui-btn layui-btn-xs" id="bt-pos-filter-btn">过滤</button>
+                </span>
+              </div>
+              <div class="bt-table-scroll">
+                <table class="bt-task-table">
+                  <thead>
+                    <tr>
+                      <th>代码</th><th>买卖点</th><th>方向</th><th>开仓时间</th><th>开仓理由</th>
+                      <th>开仓价</th><th>平仓时间</th><th>平仓价</th><th>平仓理由</th>
+                      <th>数量</th><th>盈亏</th><th>盈亏%</th><th>最大浮盈%</th><th>最大浮亏%</th><th>手续费</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bt-pos-tbody"></tbody>
+                </table>
+              </div>
+              <div class="bt-pager" id="bt-pos-pager"></div>
+            </div>
+            <!-- 订单明细（可折叠） -->
+            <div class="bt-result-block">
+              <div class="bt-block-title bt-foldable" id="bt-orders-fold">
+                订单明细 <i class="layui-icon layui-icon-right"></i>
+              </div>
+              <div class="bt-table-scroll" id="bt-orders-body" style="display:none">
+                <table class="bt-task-table">
+                  <thead>
+                    <tr>
+                      <th>代码</th><th>订单号</th><th>操作</th><th>买卖点</th><th>时间</th>
+                      <th>价格</th><th>数量</th><th>手续费</th><th>信息</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bt-orders-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+            <!-- K线复核 -->
+            <div class="bt-result-block">
+              <div class="bt-block-title">
+                K线复核
+                <span class="bt-block-ops">
+                  <select id="bt-kline-code" class="bt-kline-select"></select>
+                  <select id="bt-kline-freq" class="bt-kline-select"></select>
+                  <button class="layui-btn layui-btn-xs" id="bt-kline-btn">查看</button>
+                </span>
+              </div>
+              <iframe id="bt-kline-frame" class="bt-kline-frame" style="display:none"></iframe>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='jquery-3.7.0.min.js') }}"></script>
+  <script src="{{ url_for('static', filename='layui.js') }}"></script>
+  <script src="{{ url_for('static', filename='echarts.min.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/backtest_task.js') }}?version=1.0.1"></script>
+</body>
+</html>

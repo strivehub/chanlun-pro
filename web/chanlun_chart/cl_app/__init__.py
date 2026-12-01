@@ -48,6 +48,8 @@ from chanlun.zixuan import ZiXuan
 
 from .alert_tasks import AlertTasks
 from .backtest_routes import register_backtest_routes
+from .backtest_task_routes import register_backtest_task_routes
+from .backtest_tasks import BacktestTasks
 from .other_tasks import OtherTasks
 from .ths_routes import register_ths_routes
 from .tv_storage import tv_storage_bp
@@ -248,6 +250,8 @@ def create_app(test_config=None):
     _alert_tasks.run()
 
     _xuangu_tasks = XuanguTasks(scheduler)
+
+    _backtest_tasks = BacktestTasks(scheduler)
 
     _other_tasks = OtherTasks(scheduler)
 
@@ -1555,6 +1559,9 @@ def create_app(test_config=None):
 
     # 注册回测学习路由
     register_backtest_routes(app)
+
+    # 注册可视化回测面板路由（回测任务管理）
+    register_backtest_task_routes(app, _backtest_tasks)
 
     # 注册同花顺特色数据路由
     register_ths_routes(app)

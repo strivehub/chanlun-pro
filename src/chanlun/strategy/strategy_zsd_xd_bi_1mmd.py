@@ -1,6 +1,6 @@
-from typing import List, Union
+from typing import Dict, List, Union
 
-from chanlun.backtesting.base import POSITION, Dict, MarketDatas, Operation, Strategy
+from chanlun.backtesting.base import POSITION, MarketDatas, Operation, Strategy
 
 
 class StrategyZsdXdBi1MMD(Strategy):

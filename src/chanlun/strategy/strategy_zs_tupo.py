@@ -1,9 +1,9 @@
-from typing import List, Union
+from typing import Dict, List, Union
 
 import numpy as np
 import talib as ta
 
-from chanlun.backtesting.base import POSITION, Dict, MarketDatas, Operation, Strategy
+from chanlun.backtesting.base import POSITION, MarketDatas, Operation, Strategy
 
 
 class StrategyZSTupo(Strategy):

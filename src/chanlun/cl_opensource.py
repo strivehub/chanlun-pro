@@ -141,9 +141,12 @@ class CL(
         """
         计算k线缠论数据，可增量多次调用。
         传入K线与已存储K线按时间合并（传入的优先），然后全量重算。
+
+        返回 self，与官方引擎的链式调用契约保持一致
+        （如 backtest_klines.py 中 `cl.CL(...).process_klines(klines)` 的用法）。
         """
         if klines is None or len(klines) == 0:
-            return
+            return self
         df = klines.copy()
         df["date"] = pd.to_datetime(df["date"])
         df = df.sort_values("date")
@@ -173,6 +176,7 @@ class CL(
         # MACD 指标须先于买卖点计算（背驰判断依赖指标数组）
         self._cal_idx()
         self._cal_mmds()
+        return self
 
     # ------------------------------------------------------------------ #
     # ICL 接口实现

@@ -465,6 +465,47 @@ class TableByBacktestTrade(Base):
     )
 
 
+class TableByBacktestTask(Base):
+    # 可视化回测面板：回测任务（DB 只存配置与摘要指标，完整结果存 pkl 文件）
+    __tablename__ = "cl_backtest_tasks"
+    id = Column(String(64), primary_key=True, comment="任务id")
+    task_name = Column(String(100), comment="任务名称")
+    strategy_id = Column(String(50), comment="策略id（注册表 key）")
+    mode = Column(String(20), comment="回测模式 trade/signal")
+    market = Column(String(20), comment="市场")
+    base_code = Column(String(20), comment="基准代码")
+    codes = Column(Text, comment="回测代码列表 JSON")
+    frequencys = Column(Text, comment="周期列表 JSON")
+    start_datetime = Column(String(30), comment="开始时间")
+    end_datetime = Column(String(30), comment="结束时间")
+    init_balance = Column(Float, comment="初始资金")
+    fee_rate = Column(Float, comment="手续费率")
+    max_pos = Column(Integer, comment="最大持仓数量")
+    buy_delay_mode = Column(String(20), comment="买入时机模式")
+    cl_config = Column(Text, comment="缠论配置 JSON")
+    state = Column(String(20), comment="任务状态：待运行/运行中/已完成/失败/已取消/已中断")
+    progress = Column(Float, comment="执行进度(%)")
+    progress_msg = Column(String(200), comment="进度说明")
+    pkl_file = Column(String(300), comment="回测结果 pkl 文件路径")
+    total_return = Column(Float, comment="总收益率(%)")
+    annual_return = Column(Float, comment="年化收益率(%)")
+    max_ddpercent = Column(Float, comment="最大回撤(%)")
+    sharpe_ratio = Column(Float, comment="夏普比率")
+    win_rate = Column(Float, comment="胜率(%)")
+    total_fee = Column(Float, comment="总手续费")
+    trade_num = Column(Integer, comment="平仓笔数")
+    elapsed = Column(Float, comment="执行耗时(秒)")
+    err_msg = Column(Text, comment="异常信息")
+    create_dt = Column(DateTime, comment="创建时间")
+    finish_dt = Column(DateTime, comment="完成/中断时间")
+
+    # 添加配置设置编码
+    __table_args__ = (
+        Index("table_backtest_tasks_state_index", "state"),
+        {"mysql_collate": "utf8mb4_general_ci"},
+    )
+
+
 @fun.singleton
 class DB:
     global Base

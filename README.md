@@ -62,7 +62,11 @@ extract or redistribute them, in whole or in part.
 * **回测买入时机可选**：`buy_delay_mode` 支持 `immediate` / `signal_next` / `confirm_next` 三种模式
   （默认 `confirm_next`，即信号确认后才买入），回测更贴近真实可成交时点；
 * **指标说明页面**：Web 端 `/help` 提供各缠论指标的图例与说明，图例与图表配置同源
-  （`web/chanlun_chart/cl_app/static/js/chart_config.js`），并内置图例自检面板。
+  （`web/chanlun_chart/cl_app/static/js/chart_config.js`），并内置图例自检面板；
+* **可视化策略回测面板**：Web 端 `/backtest_task`（主页菜单「策略回测」）提供任务式回测：
+  新建任务（选策略/标的/周期/区间/费率/仓位/买入时机）→ 后台调度执行、实时进度 →
+  结果分析（指标卡片、资金曲线、买卖点分类统计、持仓/订单明细、K线复盘），
+  任务支持取消 / 重跑 / 删除，结果按需从 pkl 恢复，DB 只存摘要。
 
 ### 快速开始
 
@@ -99,7 +103,7 @@ src/chanlun/
 │   └── utils.py          #   公共工具
 ├── cl_bi_replica.py      # 官方笔构造复刻参照（黑盒对照基准，保持单文件不动）
 ├── exchange/             # 行情数据源（TDX/baostock/qmt 等）
-├── backtesting/          # 回测框架（含 buy_delay_mode 买入时机）
+├── backtesting/          # 回测框架（含 buy_delay_mode 买入时机、策略注册表与任务执行器）
 └── ...
 web/chanlun_chart/        # Flask Web 服务（默认端口 9900）
 tests/                    # 回归与精度验证脚本

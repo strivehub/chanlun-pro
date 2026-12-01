@@ -485,6 +485,12 @@
               id: 9,
             },
             {
+              title: "策略回测",
+              templet:
+                '<div><i class="layui-icon layui-icon-template-1"></i> <span>策略回测</span></div>',
+              id: 11,
+            },
+            {
               title: "指标说明",
               templet:
                 '<div><i class="layui-icon layui-icon-about"></i> <span>指标说明</span></div>',
@@ -588,6 +594,8 @@
               location.reload();
             } else if (item.title === "缠论回测") {
               window.open("/backtest", "_blank");
+            } else if (item.title === "策略回测") {
+              window.open("/backtest_task", "_blank");
             } else if (item.title === "指标说明") {
               window.open("/help", "_blank");
             } else if (item.title === "系统设置") {
