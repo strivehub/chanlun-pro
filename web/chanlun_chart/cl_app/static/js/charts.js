@@ -109,13 +109,17 @@ const ChartUtils = {
 
   // 创建背驰点
   createBcShape(chart, bc, options = {}) {
+    // 气泡配色随图表主题自适应（浅色/深色各一组高对比配色）
+    const bcColors = CHART_CONFIG.getBcColors(
+      options.theme || Utils.get_local_data("theme")
+    );
     return this.createShape(chart, bc.points, {
       shape: "balloon",
       text: bc.text,
       overrides: {
         // balloon 绘图属性：backgroundColor=气泡背景，textColor=文字，transparency=背景透明度（高值在浅色主题下不可见）
-        backgroundColor: CHART_CONFIG.COLORS.BCS,
-        textColor: CHART_CONFIG.COLORS.BC_TEXT,
+        backgroundColor: bcColors.BG,
+        textColor: bcColors.TEXT,
         transparency: 15,
         fontsize: 12,
         ...options.overrides,
@@ -610,6 +614,30 @@ class ChartManager {
     return { symbolKey, barsResult, from };
   }
 
+  // 计算背驰气泡的绘制锚点（时间严格对齐信号K线，不做任何横向移动）：
+  // 1) 垂直放置：信号靠近K线高点 -> 气泡置于该K线上方；靠近低点 -> 置于下方（脱离K线实体，避免遮挡蜡烛）
+  // 2) 纵向错开：同一K线已有买卖点标注 -> 加大气泡纵向偏移（排在箭头标注外侧），
+  //    多个信息纵向排列，互不遮挡
+  // 3) 兜底：找不到对应K线（如跨周期边界）时，退回原始锚点
+  calcBcAnchor(bc, barsResult) {
+    const bars = barsResult?.bars || [];
+    const barIndex = bars.findIndex((b) => b.time >= bc.points.time);
+    if (barIndex < 0) return bc.points;
+    const bar = bars[barIndex];
+    const range = (bar.high || 0) - (bar.low || 0);
+    const unit =
+      range > 0 ? range : Math.max(Math.abs(bar.close || 1) * 0.01, 0.01);
+    const isHigh = bc.points.price >= (bar.high + bar.low) / 2;
+    const hasMmdSameBar = (barsResult.mmds || []).some(
+      (m) => m.points?.time === bc.points.time
+    );
+    const offset = unit * (hasMmdSameBar ? 2.8 : 0.8);
+    return {
+      time: bar.time, // 严格对齐信号K线
+      price: isHigh ? bar.high + offset : bar.low - offset,
+    };
+  }
+
   // 初始化图表容器
   initChartContainer(symbolKey) {
     if (!this.obj_charts[symbolKey]) {
@@ -778,7 +806,10 @@ class ChartManager {
           chartContainer.bcs.push({
             time: bc.points.time,
             key,
-            id: ChartUtils.createBcShape(this.chart, bc),
+            id: ChartUtils.createBcShape(this.chart, {
+              ...bc,
+              points: this.calcBcAnchor(bc, barsResult),
+            }),
           });
         }
       });

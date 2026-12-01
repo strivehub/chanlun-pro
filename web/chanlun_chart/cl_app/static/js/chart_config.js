@@ -11,8 +11,8 @@ const CHART_CONFIG = {
     BI_ZSS: "#708090", // 笔中枢矩形
     XD_ZSS: "#00BFFF", // 线段中枢矩形
     ZSD_ZSS: "#FFA710", // 走势段中枢矩形
-    BCS: "#D1D4DC", // 背驰气泡背景
-    BC_TEXT: "#AD1457", // 背驰气泡文字
+    BCS: "#B45309", // 背驰气泡背景（浅色主题）
+    BC_TEXT: "#FFF7ED", // 背驰气泡文字（浅色主题）
     MMD_UP: "#FA8072", // 买点箭头与文字
     MMD_DOWN: "#1E90FF", // 卖点箭头与文字
     MMD_UNDONE: "#FF3B30", // 待确认信号（未定型线上的买卖点）
@@ -22,6 +22,17 @@ const CHART_CONFIG = {
     SOLID: 0,
     DOTTED: 1,
     DASHED: 2,
+  },
+  // 背驰气泡深色主题配色（浅色主题用 COLORS.BCS / COLORS.BC_TEXT）
+  // /help 指标说明页图例展示的是浅色主题配色；图表渲染按当前主题取色
+  BC_THEME: {
+    dark: { BG: "#F59E0B", TEXT: "#431407" },
+  },
+  // 按图表主题取背驰气泡配色（主题值大小写不统一："dark"/"Light"，需归一后判断）
+  getBcColors(theme) {
+    return String(theme).toLowerCase() === "dark"
+      ? { BG: this.BC_THEME.dark.BG, TEXT: this.BC_THEME.dark.TEXT }
+      : { BG: this.COLORS.BCS, TEXT: this.COLORS.BC_TEXT };
   },
   // 各图形在图表上的线宽（与 charts.js drawChartElements 保持一致）
   LINE_WIDTHS: {
