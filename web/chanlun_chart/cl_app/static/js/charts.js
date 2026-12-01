@@ -621,19 +621,23 @@ class ChartManager {
   // 3) 兜底：找不到对应K线（如跨周期边界）时，退回原始锚点
   calcBcAnchor(bc, barsResult) {
     const bars = barsResult?.bars || [];
-    const barIndex = bars.findIndex((b) => b.time >= bc.points.time);
-    if (barIndex < 0) return bc.points;
-    const bar = bars[barIndex];
+    // bars 中的 time 可能为毫秒（>1e12），而信号数据（bc/mmds）为秒，统一归一到秒再比较，
+    // 否则 findIndex 会恒命中第一根K线，导致气泡锚定到错误位置（不可见）
+    const norm = (t) => (t > 1e12 ? Math.floor(t / 1000) : t);
+    const bcTime = norm(bc.points.time);
+    const bar = bars.find((b) => norm(b.time) >= bcTime);
+    if (!bar) return bc.points;
+    const barTime = norm(bar.time);
     const range = (bar.high || 0) - (bar.low || 0);
     const unit =
       range > 0 ? range : Math.max(Math.abs(bar.close || 1) * 0.01, 0.01);
     const isHigh = bc.points.price >= (bar.high + bar.low) / 2;
     const hasMmdSameBar = (barsResult.mmds || []).some(
-      (m) => m.points?.time === bc.points.time
+      (m) => norm(m.points?.time) === bcTime
     );
     const offset = unit * (hasMmdSameBar ? 2.8 : 0.8);
     return {
-      time: bar.time, // 严格对齐信号K线
+      time: barTime, // 严格对齐信号K线（秒）
       price: isHigh ? bar.high + offset : bar.low - offset,
     };
   }
