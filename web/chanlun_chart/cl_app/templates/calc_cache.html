@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <title>缠论计算缓存管理</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,minimum-scale=1.0" />
+  <link rel="shortcut icon" href="{{ url_for('static', filename='favicon.ico') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/layui.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/layui-theme-dark.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/calc_cache.css') }}?version=1.0.0" />
+</head>
+<body>
+  <div class="cc-wrap">
+    <div class="cc-header">
+      <h2>缠论计算缓存管理</h2>
+      <div class="cc-status" id="cc-status">加载中…</div>
+      <div class="cc-header-opts">
+        <button class="layui-btn layui-btn-sm" id="cc-btn-refresh">
+          <i class="layui-icon layui-icon-refresh"></i> 刷新
+        </button>
+        <button class="layui-btn layui-btn-sm layui-btn-warm" id="cc-btn-poll-warmup">
+          盘中预热：未开启
+        </button>
+      </div>
+    </div>
+
+    <div class="layui-tab layui-tab-brief" lay-filter="ccMainTab">
+      <ul class="layui-tab-title">
+        <li class="layui-this">监控列表</li>
+        <li>缓存状态</li>
+        <li>计算审计</li>
+      </ul>
+      <div class="layui-tab-content">
+        <!-- Tab1 监控列表 -->
+        <div class="layui-tab-item layui-show">
+          <div class="cc-toolbar">
+            <input class="layui-input cc-inline-input" id="cc-wl-market" placeholder="市场 a/hk/us/futures" value="a" />
+            <input class="layui-input cc-inline-input" id="cc-wl-code" placeholder="代码 如 SH.600519" />
+            <input class="layui-input cc-inline-input" id="cc-wl-freqs" placeholder="周期 逗号分隔 如 d,w,30m" value="d" />
+            <input class="layui-input cc-inline-input" id="cc-wl-memo" placeholder="备注（可选）" />
+            <button class="layui-btn layui-btn-sm" id="cc-btn-wl-add">添加</button>
+          </div>
+          <table class="layui-table">
+            <thead>
+              <tr>
+                <th>市场</th><th>代码</th><th>周期</th><th>备注</th>
+                <th>启用</th><th style="min-width:120px">操作</th>
+              </tr>
+            </thead>
+            <tbody id="cc-wl-tbody">
+              <tr><td colspan="6" class="cc-empty">加载中…</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Tab2 缓存状态 -->
+        <div class="layui-tab-item">
+          <div class="cc-toolbar">
+            <input class="layui-input cc-inline-input" id="cc-cache-code" placeholder="按代码过滤（可选）" />
+            <button class="layui-btn layui-btn-sm" id="cc-btn-cache-query">查询</button>
+          </div>
+          <table class="layui-table">
+            <thead>
+              <tr>
+                <th>市场</th><th>代码</th><th>周期</th><th>模式</th>
+                <th>结构概要</th><th>失真计数</th><th>降级</th>
+                <th>更新时间</th><th style="min-width:190px">操作</th>
+              </tr>
+            </thead>
+            <tbody id="cc-cache-tbody">
+              <tr><td colspan="9" class="cc-empty">加载中…</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Tab3 计算审计 -->
+        <div class="layui-tab-item">
+          <div class="cc-toolbar">
+            <input class="layui-input cc-inline-input" id="cc-audit-code" placeholder="按代码过滤（可选）" />
+            <select class="layui-input cc-inline-input" id="cc-audit-type">
+              <option value="">全部类型</option>
+              <option>full_calc</option>
+              <option>incr_calc</option>
+              <option>prefix_guard</option>
+              <option>shadow</option>
+              <option>freshness</option>
+              <option>daily_anchor</option>
+              <option>poll_warmup</option>
+              <option>manual</option>
+              <option>health</option>
+            </select>
+            <button class="layui-btn layui-btn-sm" id="cc-btn-audit-query">查询</button>
+          </div>
+          <table class="layui-table">
+            <thead>
+              <tr>
+                <th>#</th><th>代码</th><th>周期</th><th>类型</th><th>结果</th>
+                <th>动作</th><th>明细</th><th>时间</th>
+              </tr>
+            </thead>
+            <tbody id="cc-audit-tbody">
+              <tr><td colspan="8" class="cc-empty">加载中…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='jquery-3.7.0.min.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/layui.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/calc_cache.js') }}?version=1.0.0"></script>
+</body>
+</html>

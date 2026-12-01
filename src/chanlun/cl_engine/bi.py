@@ -16,6 +16,19 @@ from chanlun.cl_interface import (
 )
 
 
+def _noop_none(*_a, **_k):
+    """replica 桩函数：模块级具名（lambda 不可 pickle，会破坏 CL 状态持久化）"""
+    return None
+
+
+def _noop_false(*_a, **_k):
+    return False
+
+
+def _noop_true(*_a, **_k):
+    return True
+
+
 class BiMixin:
     """笔计算域：默认桥接 cl_bi_replica 增量状态机（官方黑盒逆向复刻），"""
 
@@ -120,14 +133,32 @@ class BiMixin:
                 "__cal_qsd_mmd": 0,
             }
         )
-        rcl = _rep.CL(code=self._code, frequency=self._frequency, config=rcfg)
-        # 笔构造不依赖 zs/mmd/MACD 指标（拆分逻辑中的调用是输出侧副作用），置空加速
-        rcl.process_idx = lambda *a, **k: None
-        rcl.process_zs = lambda *a, **k: False
-        rcl.process_mmd = lambda *a, **k: True
-        rcl.process_klines(df)
-        # 保留 replica 实例：_cal_xds 映射其原生线段（笔 1:1 映射在下方完成后）
-        self._rep_cl = rcl
+        # 真增量：replica 快照续放（设计方案 5.2）。replica 是逐K线事件驱动状态机，
+        # 其 process_klines 契约为"删除最后一根已处理K线并重放"——对已有实例只喂
+        # 尾部K线即 O(Δ) 增量，等价性由 calc_cache 等价性门禁（≥50 样本）保证。
+        cfg_sig = tuple(sorted((k, str(v)) for k, v in rcfg.items()))
+        rcl = getattr(self, "_rep_cl", None)
+        if (
+            rcl is not None
+            and getattr(self, "_rep_cl_cfg_sig", None) == cfg_sig
+            and len(rcl.src_klines) > 0
+            and len(df) >= len(rcl.src_klines)
+            and (df["date"] == rcl.src_klines[-1]["t"]).any()
+        ):
+            # 续放：从最后一根已处理K线开始喂（replica 会删它并连同新K线重放）
+            tail_df = df[df["date"] >= rcl.src_klines[-1]["t"]]
+            rcl.process_klines(tail_df)
+        else:
+            rcl = _rep.CL(code=self._code, frequency=self._frequency, config=rcfg)
+            # 笔构造不依赖 zs/mmd/MACD 指标（拆分逻辑中的调用是输出侧副作用），置空加速
+            # 必须用模块级具名函数：lambda 不可 pickle，会导致 CL 对象序列化失败
+            # （web 查询缓存从未落盘的直接根因，见 缠论计算缓存与增量更新设计方案.md）
+            rcl.process_idx = _noop_none
+            rcl.process_zs = _noop_false
+            rcl.process_mmd = _noop_true
+            rcl.process_klines(df)
+            self._rep_cl = rcl
+            self._rep_cl_cfg_sig = cfg_sig
 
         # replica 笔端点 -> 本地 FX 对象（ck/fx 层与官方 100% 对齐，按时间+类型映射）
         fx_by_key = {(pd.Timestamp(fx.k.date), fx.type): fx for fx in self._fxs}

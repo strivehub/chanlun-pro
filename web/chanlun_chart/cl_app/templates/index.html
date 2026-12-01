@@ -497,6 +497,12 @@
               id: 10,
             },
             {
+              title: "缓存管理",
+              templet:
+                '<div><i class="layui-icon layui-icon-util"></i> <span>缓存管理</span></div>',
+              id: 12,
+            },
+            {
               title: "切换主题",
               templet:
                 '<div><i class="layui-icon layui-icon-engine"></i> <span>切换主题</span></div>',
@@ -598,6 +604,8 @@
               window.open("/backtest_task", "_blank");
             } else if (item.title === "指标说明") {
               window.open("/help", "_blank");
+            } else if (item.title === "缓存管理") {
+              window.open("/clcalc/page", "_blank");
             } else if (item.title === "系统设置") {
               layer.open({
                 type: 2,

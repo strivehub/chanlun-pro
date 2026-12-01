@@ -30,6 +30,7 @@ from tzlocal import get_localzone
 
 from chanlun import config, fun
 from chanlun.base import Market
+from chanlun.calc_cache import get_calc_store
 from chanlun.cl_utils import (
     cl_data_to_tv_chart,
     del_cl_chart_config,
@@ -48,6 +49,8 @@ from chanlun.zixuan import ZiXuan
 
 from .alert_tasks import AlertTasks
 from .backtest_routes import register_backtest_routes
+from .calc_tasks import CalcTasks
+from .calc_cache_routes import register_clcalc_routes
 from .backtest_task_routes import register_backtest_task_routes
 from .backtest_tasks import BacktestTasks
 from .other_tasks import OtherTasks
@@ -254,6 +257,9 @@ def create_app(test_config=None):
     _backtest_tasks = BacktestTasks(scheduler)
 
     _other_tasks = OtherTasks(scheduler)
+
+    # 缠论计算缓存：交易日 17:01 全量锚点任务（开源引擎下启用）
+    _calc_tasks = CalcTasks(scheduler)
 
     __log = fun.get_logger()
 
@@ -1556,6 +1562,42 @@ def create_app(test_config=None):
                 stocks[_code] = _stock
 
         return {"code": 0, "msg": "", "data": stocks, "count": len(stocks)}
+
+    # 缠论计算缓存 watchlist 管理（17:01 锚点任务的计算范围）
+    @app.route("/clcalc/watchlist", methods=["GET"])
+    @login_required
+    def clcalc_watchlist():
+        _store = get_calc_store()
+        if _store is None:
+            return {"code": 1, "msg": "CalcStore 未启用（需 CL_ENGINE=opensource）", "count": 0, "data": []}
+        return {"code": 0, "msg": "", "count": 0, "data": _store.watchlist_list()}
+
+    @app.route("/clcalc/watchlist_add", methods=["POST"])
+    @login_required
+    def clcalc_watchlist_add():
+        _store = get_calc_store()
+        if _store is None:
+            return {"ok": False, "msg": "CalcStore 未启用（需 CL_ENGINE=opensource）"}
+        market = request.form["market"]
+        code = request.form["code"]
+        frequencys = [f for f in request.form["frequencys"].split(",") if f]
+        if not frequencys:
+            return {"ok": False, "msg": "请至少指定一个周期"}
+        memo = request.form.get("memo", "")
+        ok = _store.watchlist_add(market, code, frequencys, memo=memo)
+        return {"ok": ok}
+
+    @app.route("/clcalc/watchlist_del", methods=["POST"])
+    @login_required
+    def clcalc_watchlist_del():
+        _store = get_calc_store()
+        if _store is None:
+            return {"ok": False, "msg": "CalcStore 未启用（需 CL_ENGINE=opensource）"}
+        ok = _store.watchlist_del(request.form["market"], request.form["code"])
+        return {"ok": ok}
+
+    # 注册缠论计算缓存管理页路由（Phase 3）
+    register_clcalc_routes(app, _calc_tasks)
 
     # 注册回测学习路由
     register_backtest_routes(app)

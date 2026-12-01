@@ -23,8 +23,10 @@ pyarmor_runtime_005445 与加密核心模块。
     * 笔拆分（重叠K拆分）/ 递归级别
 
 计算策略：
-    每次 process_klines 将传入K线与已存储K线按时间合并后全量重算。
-    正确性优先；增量性能优化（与加密核心 cl_fast 等价的增量算法）留待后续迭代。
+    process_klines 将传入K线与已存储K线按时间合并（传入的优先）后重算。
+    笔/线段层走 replica 状态机快照续放（对已有实例只喂尾部K线，O(Δ) 真增量），
+    缠论K线/分型/中枢/指标/买卖点层按合并后全量数据重算；
+    增量与全量的等价性由 tests 等价性门禁与 calc_cache 影子对账守护。
 """
 
 import datetime
@@ -140,7 +142,9 @@ class CL(
     def process_klines(self, klines: pd.DataFrame):
         """
         计算k线缠论数据，可增量多次调用。
-        传入K线与已存储K线按时间合并（传入的优先），然后全量重算。
+        传入K线与已存储K线按时间合并（传入的优先），然后重算：
+        笔/线段层 replica 快照续放（真增量 O(Δ)），其余层按合并后数据重算。
+        重复已计算的K线会自动跳过，最后一根K线会进行更新。
 
         返回 self，与官方引擎的链式调用契约保持一致
         （如 backtest_klines.py 中 `cl.CL(...).process_klines(klines)` 的用法）。

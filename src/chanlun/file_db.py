@@ -10,6 +10,7 @@ import pandas as pd
 import pytz
 
 from chanlun import cl, fun
+from chanlun.calc_cache import get_calc_store
 from chanlun.base import Market
 from chanlun.cl_interface import ICL, Config
 from chanlun.config import get_data_path
@@ -178,17 +179,29 @@ class FileCacheDB:
         unique_md5_str += f"cl_update_date:{self.cl_update_date}"
         key = hashlib.md5(unique_md5_str.encode("UTF-8")).hexdigest()
 
+        # 如果K线类型是平均K线，则对k线进行转换（缓存指纹基于转换后的K线，须在缓存判定前）
+        if cl_config.get("kline_type") == Config.KLINE_TYPE_HEIKIN_ASHI.value:
+            klines = klines_to_heikin_ashi_klines(klines)
+        if cl_config.get("kline_type") == Config.KLINE_TYPE_HEIKIN_ASHI_3.value:
+            klines = klines_to_heikin_ashi_klines(klines, 3)
+
+        # CalcStore（SQLite）路径：开源引擎下启用，新鲜即零计算返回（设计方案 Phase 1）
+        _calc_store = get_calc_store()
+        if _calc_store is not None:
+            try:
+                return _calc_store.update_and_get(
+                    market, code, frequency, cl_config, klines, key
+                )
+            except Exception as e:  # noqa: BLE001
+                # CalcStore 异常不阻断查询，回退 pkl 路径
+                print(f"CalcStore 查询异常，回退 pkl 路径 {market} {code} {frequency} - {e}")
+
         file_pathname = (
             self.cl_data_path
             / market
             / f"{market}_{code.replace('/', '_').replace('.', '_')}_{frequency}_{key}.pkl"
         )
         cd: ICL = cl.CL(code, frequency, cl_config)
-        # 如果K线类型是平均K线，则对k线进行转换
-        if cl_config.get("kline_type") == Config.KLINE_TYPE_HEIKIN_ASHI.value:
-            klines = klines_to_heikin_ashi_klines(klines)
-        if cl_config.get("kline_type") == Config.KLINE_TYPE_HEIKIN_ASHI_3.value:
-            klines = klines_to_heikin_ashi_klines(klines, 3)
         try:
             if file_pathname.is_file():
                 # print(f'{market}-{code}-{frequency} {key} K-Nums {len(klines)} 使用缓存')

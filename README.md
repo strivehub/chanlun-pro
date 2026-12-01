@@ -2,27 +2,6 @@
 
 ---
 
-## License and scope / 许可范围
-
-Copyright (c) 2022-2026 Wang Xu. All rights reserved except as expressly stated below.
-
-The Apache License 2.0 (see [LICENSE](LICENSE)) applies to this repository **except** for the
-following, which are NOT licensed under it and for which all rights are reserved:
-
-- `src/chanlun/core/**` — the proprietary Chan Theory engine, distributed only as
-  platform-specific encrypted modules;
-- `src/pyarmor_runtime_*/**` — the PyArmor runtime and protection loader;
-- `licenses/**` and any licence-key material.
-
-These components are not source-available. Running them requires a separately granted,
-machine-bound licence key. No permission is granted to decrypt, reverse-engineer, reimplement,
-extract or redistribute them, in whole or in part.
-
-> 上述 `src/chanlun/core/**` 与 `src/pyarmor_runtime_*/**` 为官方专有组件，不在 Apache-2.0 授权范围内。
-> **本工程内置的开源自研引擎（`CL_ENGINE=opensource`）不依赖上述组件，无需授权文件即可运行全部功能。**
-
----
-
 [![Documentation Status](https://readthedocs.org/projects/chanlun-pro/badge/?version=latest)](https://chanlun-pro.readthedocs.io/zh_CN/latest/?badge=latest)
 
 基于缠论的市场行情分析工具
@@ -55,8 +34,7 @@ extract or redistribute them, in whole or in part.
   其中日线笔/线段/中枢/买卖点达 100%（详见 `tests/batch_validate_official.py` 与 `tests/batch_validate_result_3f.csv`）；
 * **模块化引擎架构**：引擎按领域拆分为 `src/chanlun/cl_engine/` 包
   （`klines` / `bi` / `utils` / `xd` / `zs` / `mmd` / `idx` 七个 Mixin），
-  `cl_opensource.py` 作为组合根门面组装 `CL` 类，结构清晰、易于阅读与二次开发
-  （设计说明见根目录 `重构设计方案.md`）；
+  `cl_opensource.py` 作为组合根门面组装 `CL` 类，结构清晰、易于阅读与二次开发；
 * **图表"待确认"信号标记**：尚未确认的笔/线段/买卖点以红色 `?` 标记，悬浮显示发现日与确认日，
   避免把未确认信号当作既成事实；
 * **回测买入时机可选**：`buy_delay_mode` 支持 `immediate` / `signal_next` / `confirm_next` 三种模式
@@ -66,7 +44,12 @@ extract or redistribute them, in whole or in part.
 * **可视化策略回测面板**：Web 端 `/backtest_task`（主页菜单「策略回测」）提供任务式回测：
   新建任务（选策略/标的/周期/区间/费率/仓位/买入时机）→ 后台调度执行、实时进度 →
   结果分析（指标卡片、资金曲线、买卖点分类统计、持仓/订单明细、K线复盘），
-  任务支持取消 / 重跑 / 删除，结果按需从 pkl 恢复，DB 只存摘要。
+  任务支持取消 / 重跑 / 删除，结果按需从 pkl 恢复，DB 只存摘要；
+* **缠论计算缓存（CalcCache）**：`src/chanlun/calc_cache.py` 以 SQLite 轻量存储计算结果，
+  查询时若缓存新鲜（最后一根K线指纹一致）**零计算直接返回**；交易日 17:01 定时对监控列表
+  （watchlist）全量重算；盘中增量预热（默认 5 分钟扫描 5m/15m/30m/60m 高频周期，
+  总开关默认关闭）；Web 端 `/clcalc` 提供缓存管理页：watchlist 增删改/启停、
+  缓存条目状态与手动重算/失效、计算审计（audit_log）查询。
 
 ### 快速开始
 
@@ -102,10 +85,15 @@ src/chanlun/
 │   ├── idx.py            #   MACD 等指标
 │   └── utils.py          #   公共工具
 ├── cl_bi_replica.py      # 官方笔构造复刻参照（黑盒对照基准，保持单文件不动）
+├── calc_cache.py         # 计算缓存（CalcStore：SQLite + 新鲜度短路 + 审计日志）
 ├── exchange/             # 行情数据源（TDX/baostock/qmt 等）
 ├── backtesting/          # 回测框架（含 buy_delay_mode 买入时机、策略注册表与任务执行器）
 └── ...
 web/chanlun_chart/        # Flask Web 服务（默认端口 9900）
+└── cl_app/
+    ├── calc_tasks.py         # 计算缓存定时任务（17:01 全量锚点 + 盘中增量预热）
+    ├── calc_cache_routes.py  # /clcalc 缓存管理页路由
+    └── ...
 tests/                    # 回归与精度验证脚本
 ```
 
@@ -120,6 +108,7 @@ tests/                    # 回归与精度验证脚本
 * 行情回放练习（基于本地行情数据）
 * 小周期数据递归计算到高周期图表展示
 * 自定义缠论策略进行回测
+* 缠论计算缓存与定时计算（17:01 全量锚点，缓存命中查询零计算等待）
 * 实盘策略交易
 * VNPY 策略与实盘支持
 * 掘金量化回测与仿真
@@ -157,6 +146,13 @@ tests/                    # 回归与精度验证脚本
 
 在进行策略回测的时候，采用以上的增量计算，可以大大缩减计算时间，从而提升回测的效率；
 回测买入时机由 `buy_delay_mode` 控制（`immediate` / `signal_next` / `confirm_next`），避免使用未来数据成交。
+
+在此基础上提供**缠论计算缓存（CalcCache）**：计算结果存入 SQLite（`calc_cache.py`），
+查询时缓存新鲜（最后一根K线指纹一致）直接返回，零计算等待；
+交易日 17:01 定时对监控列表（watchlist）全量重算覆盖缓存；
+盘中增量预热每 5 分钟扫描 5m/15m/30m/60m 高频周期（默认关闭，`/clcalc` 管理页可开启）。
+当前缓存条目均为全量计算结果，不失真由「全量重算 = 现有行为」天然保证，
+所有计算事件记录于审计日志（audit_log）供追溯。
 
 ### 精度验证
 
