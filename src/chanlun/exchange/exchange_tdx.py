@@ -91,15 +91,34 @@ class ExchangeTDX(Exchange):
             for market in range(2):
                 client = TdxHq_API(raise_exception=True, auto_retry=True)
                 with client.connect(self.connect_info["ip"], self.connect_info["port"]):
-                    count = client.get_security_count(market)
-                    data = pd.concat(
-                        [
-                            client.to_df(client.get_security_list(market, i * 1000))
-                            for i in range(int(count / 1000) + 1)
-                        ],
-                        axis=0,
-                        sort=False,
-                    )
+                    count = None
+                    for _attempt in range(2):
+                        try:
+                            count = client.get_security_count(market)
+                            break
+                        except TdxFunctionCallError:
+                            if _attempt == 0:
+                                continue
+                            raise
+                    # 分页拉取容错：代理隧道下偶发单页失败（TdxFunctionCallError），
+                    # 每页失败重试 1 次，仍失败则跳过该页，避免一页抖动导致整个行情源不可用
+                    page_dfs = []
+                    for i in range(int(count / 1000) + 1):
+                        for _attempt in range(2):
+                            try:
+                                page_dfs.append(
+                                    client.to_df(
+                                        client.get_security_list(market, i * 1000)
+                                    )
+                                )
+                                break
+                            except TdxFunctionCallError:
+                                if _attempt == 0:
+                                    continue
+                                print(
+                                    f"通达信获取股票列表失败，跳过: market={market}, page={i}"
+                                )
+                    data = pd.concat(page_dfs, axis=0, sort=False)
                     for _d in data.iterrows():
                         code = _d[1]["code"]
                         name = _d[1]["name"]
@@ -169,7 +188,14 @@ class ExchangeTDX(Exchange):
         else:
             all_stocks = self.all_stocks()
             stock = [_s for _s in all_stocks if _s["code"] == code]
-            _type = stock[0]["type"] if stock else None
+            if stock:
+                _type = stock[0]["type"]
+            else:
+                # 列表中查不到（如代理网络下部分列表页拉取失败被跳过），
+                # 按代码规则兜底分类，避免类型为 None 导致行情完全不可用
+                _type = self.for_sz(code[-6:]) if market == 0 else self.for_sh(code[-6:])
+                if _type == "undefined":
+                    _type = None
         return market, code[-6:], _type
 
     @retry(
@@ -238,22 +264,27 @@ class ExchangeTDX(Exchange):
                 )
                 if ks is None or len(ks) == 0:
                     # 获取 8*700 = 5600 条数据
-                    ks = pd.concat(
-                        [
-                            client.to_df(
-                                get_bars(
-                                    frequency_map[frequency],
-                                    market,
-                                    tdx_code,
-                                    (i - 1) * 700,
-                                    700,
+                    # 逐页拉取容错：代理隧道下单页偶发失败（TdxFunctionCallError），
+                    # 失败即停止继续拉更早的历史页，保留已取到的较新数据
+                    k_dfs = []
+                    for i in range(1, args["pages"] + 1):
+                        try:
+                            k_dfs.append(
+                                client.to_df(
+                                    get_bars(
+                                        frequency_map[frequency],
+                                        market,
+                                        tdx_code,
+                                        (i - 1) * 700,
+                                        700,
+                                    )
                                 )
                             )
-                            for i in range(1, args["pages"] + 1)
-                        ],
-                        axis=0,
-                        sort=False,
-                    )
+                        except TdxFunctionCallError:
+                            break
+                    if len(k_dfs) == 0:
+                        return pd.DataFrame([])
+                    ks = pd.concat(k_dfs, axis=0, sort=False)
                     if len(ks) == 0:
                         return pd.DataFrame([])
                     ks.loc[:, "date"] = pd.to_datetime(ks["datetime"])
@@ -355,9 +386,27 @@ class ExchangeTDX(Exchange):
         """
         all_stock = self.all_stocks()
         stock = [_s for _s in all_stock if _s["code"] == code]
-        if not stock:
+        if stock:
+            return stock[0]
+        # 列表中查不到（如代理网络下部分列表页拉取失败被跳过），
+        # 按代码规则兜底构造基本信息，避免 Web 端 /tv/symbols 等接口报错
+        market = code[:3]
+        if market not in ("SH.", "SZ.", "BJ."):
             return None
-        return stock[0]
+        if market == "BJ.":
+            _type = "stock_cn"
+        elif market == "SZ.":
+            _type = self.for_sz(code[-6:])
+        else:
+            _type = self.for_sh(code[-6:])
+        if _type == "undefined":
+            return None
+        return {
+            "code": code,
+            "name": code,  # 列表缺失时无法获取名称，以代码代替
+            "type": _type,
+            "precision": 100 if _type == "stock_cn" else 1000,
+        }
 
     def ticks(self, codes: list[str]) -> dict[str, Tick]:
         ticks = {}

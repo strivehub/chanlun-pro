@@ -22,6 +22,21 @@
 
 ---
 
+## 来源与衍生声明
+
+本工程衍生自开源项目 [chanlun-pro](https://github.com/yijixiuxin/chanlun-pro)，
+遵循其原本的 Apache-2.0 开源协议（见 LICENSE 文件），在此对原作者表示感谢。
+
+* **保留自原工程的部分**：行情接口（exchange/）、Web 前端框架、策略/回测
+  框架等原有代码结构，以及原工程的 PyArmor 加密核心文件（原样保留，未做修改）；
+* **自主改造与新增的部分**：开源自研缠论计算引擎（cl_opensource.py，依据公开
+  缠论理论与仓库内明文接口契约独立实现，不依赖加密核心）、计算缓存（CalcCache）、
+  图表界面优化、文档等，均由本工程独立开发。
+
+原工程功能与自研部分的边界以上述目录划分为准；如对此有疑问欢迎提 Issue 澄清。
+
+---
+
 ## 本版本亮点：开源自研缠论引擎，无需注册授权
 
 本工程在官方版本基础上，完整实现了一套**开源自研缠论引擎**（`CL_ENGINE=opensource`），
@@ -69,6 +84,41 @@ CL_ENGINE=opensource python web/chanlun_chart/app.py
 
 也可以直接使用 `windows_run.bat`（Windows）或 `install_linux.sh` / `install_mac.sh` 一键安装运行，
 只需保证启动前设置了 `CL_ENGINE=opensource` 环境变量。
+
+### 关于补丁版 pytdx（必读）
+
+本工程依赖**仓库自带的补丁版 pytdx**（`package/pytdx-1.72r2-py3-none-any.whl`），
+**不能用 pip 官方源同名包替代**。`requirements.txt` 已直接指向该 wheel，
+正常执行 `pip install -r requirements.txt` 即会自动安装，无需额外操作。
+
+**为什么需要补丁**：官方 pytdx（1.72 及之前）解析股票列表的
+`get_security_list` 时，对股票名称使用**严格的 GBK 解码**
+（`name_bytes.decode("gbk")`）。TDX 服务器返回的部分名称字节流中存在非标准
+GBK 序列，严格解码会抛 `TdxFunctionCallError`，进而导致：
+
+* 拉取沪深全量股票列表时**部分页解析失败**，`all_stocks()` 报错；
+* Web 端商品搜索返回空结果（搜索不到任何股票）；
+* 行情源健康检查失败，一路兜底切换到 baostock / db，服务行为异常。
+
+补丁版仅改这一处：`decode("gbk", errors="ignore")`——忽略非法字节，其余逻辑
+与官方版一致。
+
+**如果此前已经装过官方版 pytdx**，用下面的命令强制替换为补丁版：
+
+```bash
+pip install --force-reinstall --no-deps package/pytdx-1.72r2-py3-none-any.whl
+```
+
+安装后可用 `pip show pytdx` 验证，补丁版版本号显示为 `1.72.post1`
+（wheel 内标记为 `1.72r2`）。替换完成需重启 Web 服务生效。
+
+**本地 wheel 优先策略**：`package/` 目录还为 **ta-lib** 提供了多平台预编译
+wheel（cp311–cp314 × Windows/macOS/Linux × x86_64/arm64，无需自行编译 TA-Lib
+C 库）。`requirements.txt` 顶部已声明 `--find-links package/`，
+并将 ta-lib 约束为本地版本（非 macOS 固定 `0.8.0`；macOS x86_64 允许 `0.8.1`
+以兼容旧系统，arm64 自动落回 `0.8.0`），与 `pyproject.toml`（uv 源）的锁定
+行为保持一致——**优先以 `package/` 目录内的文件为准**，避免 pip 官方源版本
+漂移带来的兼容性问题。
 
 ### 工程结构速览
 

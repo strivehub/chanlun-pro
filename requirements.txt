@@ -1,3 +1,7 @@
+# 优先使用仓库 package/ 目录下的本地 wheel（pytdx 补丁版、ta-lib 多平台预编译包），
+# 详见 README「关于补丁版 pytdx」一节
+--find-links package/
+
 pandas==2.1.0
 numpy==1.26.4
 requests
@@ -19,8 +23,13 @@ lark-oapi
 
 mytt
 matplotlib
-ta-lib
-pytdx
+# ta-lib 使用 package/ 下的预编译 wheel（非 macOS 各平台均有 0.8.0；
+# macOS x86_64 允许 0.8.1 兼容旧系统，arm64 自动落回 0.8.0）
+ta-lib==0.8.0 ; sys_platform != "darwin"
+ta-lib>=0.8.0,<0.8.2 ; sys_platform == "darwin"
+# 必须使用仓库自带的补丁版 pytdx（修复 get_security_list 股票名称 GBK 严格解码崩溃问题，
+# 详见 README「关于补丁版 pytdx」一节），不要用 pip 官方源的同名包
+./package/pytdx-1.72r2-py3-none-any.whl
 tqdm
 ipywidgets
 pinyin
