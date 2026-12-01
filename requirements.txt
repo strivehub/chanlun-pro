@@ -19,6 +19,8 @@ lark-oapi
 
 mytt
 matplotlib
+ta-lib
+pytdx
 tqdm
 ipywidgets
 pinyin
