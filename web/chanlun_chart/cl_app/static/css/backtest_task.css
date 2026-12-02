@@ -431,3 +431,87 @@
   /* K线 echarts 内容为白底（路由包的 HTML shell 固定白底），iframe 保持白底一致 */
   background: #fff;
 }
+
+/* 状态/进度列的实时进度信息（数据同步、回测进行中的当前动作，一行小字省略） */
+.bt-progress-msg {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: #8c8c8c;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 200px;
+}
+
+/* 新建任务：左右布局（左表单 / 右策略说明面板） */
+.bt-add-layout {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.bt-add-form {
+  flex: 1;
+  min-width: 0;
+}
+/* 策略说明面板 */
+.bt-strategy-doc {
+  width: 380px;
+  flex-shrink: 0;
+  position: sticky;
+  top: 8px;
+  max-height: calc(100vh - 90px);
+  overflow-y: auto;
+  border: 1px solid var(--lay-color-border-2, #eee);
+  border-radius: 6px;
+  padding: 12px 14px;
+  background: var(--lay-color-fill-1, #fafafa);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.bt-sd-title {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--lay-color-border-2, #eee);
+}
+.bt-sd-pos {
+  margin-bottom: 8px;
+}
+.bt-sd-sec {
+  font-weight: 600;
+  margin: 10px 0 4px;
+  color: var(--lay-color-primary, #16b777);
+}
+.bt-sd-sec.warn {
+  color: #d2361a;
+}
+.bt-sd-list {
+  margin: 0;
+  padding-left: 18px;
+}
+.bt-sd-list li {
+  margin: 2px 0;
+  list-style: disc;
+}
+.bt-sd-eg {
+  background: rgba(22, 183, 119, 0.08);
+  border-left: 3px solid #16b777;
+  padding: 6px 8px;
+  border-radius: 3px;
+  margin-top: 6px;
+}
+.bt-sd-toggle {
+  margin-top: 10px;
+}
+@media (max-width: 1100px) {
+  .bt-add-layout {
+    flex-direction: column;
+  }
+  .bt-strategy-doc {
+    width: 100%;
+    position: static;
+    max-height: none;
+  }
+}

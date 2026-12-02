@@ -122,6 +122,17 @@
         t.id +
         '">删除</span>';
 
+      // 实时进度信息（数据同步/回测进行中的当前动作；完成后显示结果/警告标注）
+      var msgTip = "";
+      if (t.progress_msg) {
+        msgTip =
+          '<span class="bt-progress-msg" title="' +
+          escapeHtml(t.progress_msg) +
+          '">' +
+          escapeHtml(t.progress_msg) +
+          "</span>";
+      }
+
       var errTip = "";
       if (state === "失败" && t.err_msg) {
         errTip =
@@ -141,7 +152,7 @@
         "<td>" + escapeHtml((t.frequencys || []).join(",")) + "</td>" +
         "<td>" + escapeHtml(String(t.start_datetime || "").slice(0, 10)) + "~" +
         escapeHtml(String(t.end_datetime || "").slice(0, 10)) + "</td>" +
-        "<td>" + badge + errTip + "</td>" +
+        "<td>" + badge + msgTip + errTip + "</td>" +
         '<td class="' + clsByProfit(t.total_return) + '">' + fmtPct(t.total_return, true) + "</td>" +
         '<td class="' + clsByProfit(t.max_ddpercent) + '">' + fmtPct(t.max_ddpercent) + "</td>" +
         "<td>" + fmtPct(t.win_rate) + "</td>" +
@@ -281,6 +292,56 @@
     $("#bt-strategy-memo").text(
       info ? info.memo + "（适用市场：" + info.markets.join(" / ") + "）" : "--"
     );
+    applyStrategyFreqs(info);
+    renderStrategyDoc(info);
+  }
+
+  // 按策略周期需求自动勾选周期：
+  // - freqs_required（如 a_d_mmd 的 w+d）：清空其它勾选，只勾必需周期；
+  //   记住改动前的用户选择，切到其它策略时恢复，避免 w+d 残留到下一策略
+  // - freqs_min：保证勾选数量达到下限（补勾较小的周期项）
+  var _freqsAutoApplied = false;
+  var _freqsBeforeAuto = null;
+  function applyStrategyFreqs(info) {
+    if (!info) return;
+    var required = info.freqs_required;
+    var min = info.freqs_min || 1;
+    if (required && required.length) {
+      var marketOk = true;
+      for (var i = 0; i < required.length; i++) {
+        if (MARKET_FREQS[$("#bt-f-market").val()].indexOf(required[i]) < 0) {
+          marketOk = false;
+          break;
+        }
+      }
+      if (marketOk) {
+        if (!_freqsAutoApplied) {
+          _freqsBeforeAuto = selectedFreqs();
+          _freqsAutoApplied = true;
+        }
+        $('input[name="bt-freq"]').each(function () {
+          this.checked = required.indexOf($(this).val()) >= 0;
+        });
+      }
+    } else {
+      if (_freqsAutoApplied) {
+        // 恢复自动勾选前的用户选择（周期项可能因切换市场已不存在，需过滤）
+        var restore = _freqsBeforeAuto || [];
+        $('input[name="bt-freq"]').each(function () {
+          this.checked = restore.indexOf($(this).val()) >= 0;
+        });
+        _freqsAutoApplied = false;
+        _freqsBeforeAuto = null;
+      }
+      if (selectedFreqs().length < min) {
+        // 补勾周期项直至满足下限（MARKET_FREQS 顺序由大到小，逐个补勾）
+        $('input[name="bt-freq"]').each(function () {
+          if (selectedFreqs().length >= min) return;
+          this.checked = true;
+        });
+      }
+    }
+    if (layui && layui.form) layui.form.render("checkbox");
   }
 
   function renderFreqOptions() {
@@ -789,4 +850,257 @@
     });
     $("#bt-kline-btn").on("click", showKline);
   });
+
+  // ---------------------------------------------------------------
+  // 策略说明文档（内容依据 src/chanlun/strategy/*.py 源码逐一梳理）
+  // ---------------------------------------------------------------
+  var GLOSSARY_HTML =
+    '<div class="bt-sd-toggle"><details><summary>通用术语说明（点击展开）</summary>' +
+    "<ul class='bt-sd-list'>" +
+    "<li><b>笔(bi)</b>：相邻的顶底分型连线，最小级别的走势单元，至少5根缠论K线</li>" +
+    "<li><b>线段(xd)</b>：至少3笔构成、方向一致的走势段落</li>" +
+    "<li><b>中枢(zs)</b>：至少3段次级别走势重叠的价格区间，zg为上沿、zd为下沿</li>" +
+    "<li><b>一类买卖点(1buy/1sell)</b>：趋势背驰产生。例：股价两段下跌各含一个中枢，第二段跌幅未创新低且MACD绿柱明显缩短（下跌动能衰竭），即一买</li>" +
+    "<li><b>二类买卖点(2buy/2sell)</b>：一买后次级别回调不创新低的确认点。例：一买反弹后回踩，低点高于前低——更安全的进场点</li>" +
+    "<li><b>三类买卖点(3buy/3sell)</b>：中枢突破后回踩不回中枢。例：向上离开中枢后回调，低点不跌回中枢内——最强趋势确认点</li>" +
+    "<li><b>背驰(bc)</b>：同向走势力度衰减（比较MACD面积/黄白线高度），分盘整背驰(pz)与趋势背驰(qs)</li>" +
+    "<li><b>笔停顿</b>：笔结束分型后出现反向确认K线，确认笔大概率结束</li>" +
+    "</ul></details></div>";
+
+  var STRATEGY_DOCS = {
+    a_single_all_mmd: {
+      head: "所有笔买卖点信号全部触发的基础测试策略",
+      freq: "单周期（推荐 d）",
+      open: [
+        "需要 笔+笔中枢+线段+线段中枢 结构齐全",
+        "触发全部笔买卖点（1/2/3类+类3），各买点附加位置条件（如1买须在走势中枢下方、3买须在中枢中轴上方、类3买须中枢振幅大于30%）",
+        "线段背驰震荡也可开仓（线段背驰+末笔与线段方向相反时搏中枢回归）",
+        "对应中枢需MACD黄白线回抽零轴，且笔有停顿"
+      ],
+      close: [
+        "止损：开仓笔的极值点",
+        "中枢上方出现1/2类卖点；3买后出现笔背驰",
+        "线段三卖且次笔不创新高；线段背驰且次笔不创新高",
+        "小转大：笔角度45度以上内部MACD背驰、或验证分型出现"
+      ],
+      usage: "适合先无差别统计各买卖点的基础胜率与盈亏比，再针对性优化某类买点"
+    },
+    a_3mmd: {
+      head: "只做三类买卖点的双级别策略（参考知乎专栏文章）",
+      freq: "双周期：高级别+低级别（推荐 d + 30m）",
+      open: [
+        "中枢条件一：必须是本级别第一/唯一中枢（段内仅一个中枢，或标准中枢不连续同向）",
+        "中枢条件二：对称中枢，振幅35%以上",
+        "中枢条件三：中枢内笔数不超过7笔，且MACD黄白线回抽零轴",
+        "买点：本级别笔出现3类买卖点，且 笔停顿/强停顿/验证分型/低级别盘整或趋势背驰 之一确认",
+        "中枢未定型时：突破中枢后出现力度2以上的强势反向分型，做类3买(l3buy/l3sell)",
+        "前置过滤：之前的反向笔/段不能有背驰"
+      ],
+      close: [
+        "笔角度大于50度且价格跌破MA5（走势加速结束）",
+        "次级别盘整/趋势背驰 + 高级别笔停顿",
+        "高级别验证分型；高级别笔背驰",
+        "低级别出现1/2类反向买卖点"
+      ],
+      eg: "3买举例：股价在10~12元横盘2个月形成中枢，某天放量突破12.5元，随后回调至12.2元不再回到中枢内——12.2附近即三买"
+    },
+    a_d_mmd: {
+      head: "周线看结构、日线找买点的A股波段策略",
+      freq: "必须 w + d 双周期（周线取环境信息，日线找买卖点）",
+      open: [
+        "日线当前为已完成的向下笔，且该笔出现买点（1/2/3类等）",
+        "当日收阳（收盘高于昨收）且放量（成交量大于昨日）——买点被市场确认",
+        "当日非涨停（涨停不追）",
+        "同时记录周线环境（周笔方向、MA、MACD）与上证指数环境数据",
+        "止损：买点K线的最低价"
+      ],
+      close: [
+        "跳空低开直接止损平仓；跌停后若跌破跌停价平仓",
+        "移动止损：收盘跌破昨日最低价",
+        "阴线跌破MA5 / MA10 / MA20（曾站上过该均线才触发）",
+        "利润分档止盈：从开仓后最高价回调5%/10%/15%/20%/30%/50%分档离场",
+        "向上笔出现卖点或盘整/趋势背驰+笔停顿，卖出"
+      ]
+    },
+    a_xd_trade_model: {
+      head: "日线线段转折的多周期线段交易模型",
+      freq: "必须 d + 30m + 5m 三周期",
+      open: [
+        "先筛选：日线最后线段向下、有线段买点(1/2/3买)或盘整背驰的标的进入候选池",
+        "日线向下笔完成，且价格突破该笔结束分型高点（转折确认）",
+        "该笔距离所属线段不超过4笔（太远可能随时结束）",
+        "日线笔内结构饱满：30m至少1段 或 5m至少5段",
+        "30m线段3段以上后，等5m出现第一次三买或第一次一买才入场"
+      ],
+      close: ["线段终结/买点失效离场（见策略源码 close 逻辑）"],
+      eg: "举例：日线从20元跌到14元形成向下线段并出现盘整背驰；日线笔14.2~15.9完成，价格站上16.1（笔结束分型高点），此时5分钟图第一次出现三买——按模型在5m三买处入场，搏日线线段向上转折"
+    },
+    xd_mmd: {
+      head: "线段级别买卖点策略",
+      freq: "单周期（推荐 w 或 d）",
+      open: [
+        "最后线段出现买点（1/2/3类）",
+        "线段+末笔出现转折迹象：线段向上时末笔高点低于前笔高点（线段向下反之）",
+        "末笔有停顿",
+        "止损10%（与线段极值取近者）"
+      ],
+      close: [
+        "止损价触发",
+        "建仓后反向笔出现1/2类买卖点",
+        "反向线段可能终结（后笔不破前笔高低）",
+        "反向线段完成且出现买卖点或背驰，清仓"
+      ]
+    },
+    bc: {
+      head: "笔和线段双级别背驰共振策略（单周期）",
+      freq: "单周期；注意：日线级别至少需要3年以上的窗口才能长出线段中枢，窗口太短会全程无信号",
+      open: [
+        "结构齐全：笔+笔中枢+线段+线段中枢",
+        "共振条件：最后线段与末笔同方向、同终点",
+        "线段有背驰（盘整pz或趋势qs）且笔也有背驰，同时笔有停顿",
+        "按线段方向生成信号：down_pz_bc_buy / down_qs_bc_buy / up_pz_bc_sell / up_qs_bc_sell",
+        "止损10%（与笔极值取近者）"
+      ],
+      close: [
+        "止损价触发即离场",
+        "持仓方向的反向线段出现：线段与笔背驰共振+笔停顿，清仓"
+      ],
+      eg: "背驰举例：股价从18元跌到12元（第一段，MACD绿柱总面积大），反弹到14元构筑中枢后再跌到11.5元——虽然价格新低，但这一段MACD绿柱面积明显小于第一段、DIF不再新低，即下跌力度衰竭=背驰"
+    },
+    zs_tupo: {
+      head: "中枢突破策略（仿B站视频，适合日线及以上大周期）",
+      freq: "双周期：推荐 d + 30m（低级别看线段中枢，高级别数天数）",
+      open: [
+        "低级别最后线段属于最后线段中枢",
+        "中枢震荡时间在 14~80 个交易日",
+        "进入中枢前的趋势涨跌幅在 30%~100%（有趋势可突破）",
+        "EMA(10/20/50) 多头（做多）或空头（做空）排列",
+        "突破中枢方向开仓，止损5%"
+      ],
+      close: ["止损触发或到达目标位（见策略源码）"]
+    },
+    last_zs_3mmd: {
+      head: "基于最后一个笔中枢的三类买卖点策略",
+      freq: "单周期",
+      open: [
+        "需要6笔以上、2个以上笔中枢、线段存在",
+        "最后一个笔中枢已完成且振幅大于30%",
+        "l3buy：3买后出现力度5以上的强底分型，且价格站上分型高点、分型值高于中枢zd",
+        "l3sell：3卖后出现力度5以上的强顶分型，价格跌破分型低点",
+        "三买/三卖主信号：最后完成笔的低点高于中枢zg（三买）或高点低于中枢zd（三卖），并用线段方向过滤",
+        "止损：笔结束点"
+      ],
+      close: ["止损触发、反向买卖点出现（见策略源码）"]
+    },
+    multiple_zs_mmds: {
+      head: "多类型中枢计算的策略：要求所配置的多种中枢同时给出买卖点",
+      freq: "单周期",
+      open: [
+        "末笔在所有配置的中枢类型上同时出现买卖点（买卖点交集）",
+        "笔停顿；对应中枢MACD回抽零轴",
+        "止损：笔结束分型顶底"
+      ],
+      close: ["任一计算中枢出现买卖点或背驰即退出"]
+    },
+    son_level_1mmd: {
+      head: "高级别信号 + 次级别一/二类买卖点共振",
+      freq: "多周期：第一个为高级别，其余为低级别（推荐 d + 30m）",
+      open: [
+        "高级别末笔出现买卖点或背驰，且当前K线距笔结束分型不超过3根缠论K线",
+        "高级别笔停顿",
+        "低级别在高级别笔结束分型时间段内出现1/2类买卖点",
+        "止损10%"
+      ],
+      close: ["高级别反向信号+低级别1/2类买卖点共振离场；止损触发"]
+    },
+    zsd_xd_bi_1mmd: {
+      head: "走势段、线段、笔三层结构共振的一类买卖点策略",
+      freq: "单周期",
+      open: [
+        "走势段(zsd)3个以上，最后走势段出现背驰或买卖点",
+        "走势段、线段、笔三者方向一致",
+        "线段或笔出现1/2类买卖点",
+        "末笔停顿",
+        "止损：笔极值"
+      ],
+      close: ["反向结构共振（同开仓逻辑反向）离场；止损触发"],
+      eg: "举例：周线级别走势段向下尾端出现趋势背驰，其中日线线段向下且有一买迹象，30分钟笔向下出现一买——三层同时向下衰竭时入场做多"
+    },
+    custom_level_mla: {
+      head: "低级别K线合成高级别的多级别分析策略（默认5分钟合成）",
+      freq: "单周期（内部用 KlinesGenerator 把低周期合成为高级别）",
+      open: [
+        "合成的高级别笔出现买卖点或盘整/趋势背驰",
+        "对应中枢MACD回抽零轴",
+        "多级别分析：低级别出现盘整或趋势背驰",
+        "低级别笔停顿",
+        "止损：合成级别笔结束分型顶底"
+      ],
+      close: ["反向笔低级别盘整/趋势背驰离场；止损触发"]
+    },
+    futures_xd_mmd: {
+      head: "期货线段买卖点（高级别买卖点 + 低级别形态背驰确认）",
+      freq: "双周期：高级别 + 低级别",
+      open: [
+        "高级别最后线段出现买卖点",
+        "低级别末笔停顿",
+        "低级别在高级别线段内包含的线段3段以上",
+        "低级别按 11/9/7/5/3 笔数重组形态（三笔形态/类趋势/盘整/趋势）判断出背驰",
+        "止损3%"
+      ],
+      close: ["止损触发、反向形态背驰离场（见策略源码）"]
+    },
+    futures_xd_zs: {
+      head: "期货中枢操作法（在形成中的线段中枢上下沿做震荡）",
+      freq: "单周期",
+      open: [
+        "最后线段中枢未完成（仍在构筑中）",
+        "做多：价格在中枢下方、向下线段完成、末笔不创新低且笔停顿",
+        "做空：价格在中枢上方、向上线段完成、末笔不创新高且笔停顿",
+        "止损3%"
+      ],
+      close: ["见好就收：反向买卖点/背驰离场（见策略源码）"]
+    },
+    demo: {
+      head: "策略编写示例模板（可基于此编写自定义策略）",
+      freq: "单周期",
+      open: [
+        "末笔出现买卖点且笔停顿",
+        "买点需价格确认：买入时价格须高于笔结束前倒数第二根缠论K线高点",
+        "止损：笔结束分型内前一根缠论K线的极值"
+      ],
+      close: [
+        "止损价触发",
+        "建仓后的反向笔出现买卖点或背驰，清仓"
+      ]
+    }
+  };
+
+  function renderStrategyDoc(info) {
+    var $box = $("#bt-strategy-doc");
+    if (!info || !STRATEGY_DOCS[info.id]) {
+      $box.html('<div class="bt-sd-title">策略说明</div><div>暂无说明</div>');
+      return;
+    }
+    var d = STRATEGY_DOCS[info.id];
+    var html =
+      '<div class="bt-sd-title">' + escapeHtml(info.id + " | " + info.name) + "</div>";
+    html += '<div class="bt-sd-pos">' + escapeHtml(d.head) + "</div>";
+    html += '<div class="bt-sd-sec">周要求</div><div>' + escapeHtml(d.freq) + "</div>";
+    html += '<div class="bt-sd-sec">开仓条件</div><ul class="bt-sd-list">';
+    for (var i = 0; i < d.open.length; i++) html += "<li>" + escapeHtml(d.open[i]) + "</li>";
+    html += "</ul>";
+    html += '<div class="bt-sd-sec">平仓条件</div><ul class="bt-sd-list">';
+    for (var j = 0; j < d.close.length; j++) html += "<li>" + escapeHtml(d.close[j]) + "</li>";
+    html += "</ul>";
+    if (d.eg) {
+      html += '<div class="bt-sd-sec">举例说明</div><div class="bt-sd-eg">' + escapeHtml(d.eg) + "</div>";
+    }
+    if (d.usage) {
+      html += '<div class="bt-sd-sec">适用建议</div><div>' + escapeHtml(d.usage) + "</div>";
+    }
+    html += GLOSSARY_HTML;
+    $box.html(html);
+  }
+
 })();

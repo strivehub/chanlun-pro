@@ -14,6 +14,7 @@ import json
 import time
 import traceback
 
+from chanlun import fun
 from chanlun.backtesting.backtest import BackTest
 from chanlun.backtesting.strategy_registry import STRATEGY_REGISTRY
 from chanlun.config import get_data_path
@@ -28,6 +29,9 @@ TASK_STATE_INTERRUPT = "已中断"
 
 # 进度上报间隔（秒）
 _PROGRESS_INTERVAL = 2
+
+# 数据同步阶段占整个任务进度的百分比（回测循环映射到剩余区间）
+_DATA_PHASE_PERCENT = 10.0
 
 
 class TaskCancelled(Exception):
@@ -96,10 +100,14 @@ def _make_progress_cb(task_id: str):
             _loop_dts = bt.datas.loop_datetime_list.get(bt.next_frequency)
             if _loop_dts:
                 state["total"] = len(_loop_dts)
-        _progress = (
-            round(state["count"] / state["total"] * 100, 2)
-            if state["total"] > 0
-            else 0
+        # 回测循环映射到总进度的后段（前段为数据同步阶段）
+        _loop_percent = (
+            state["count"] / state["total"] * 100 if state["total"] > 0 else 0
+        )
+        _progress = round(
+            _DATA_PHASE_PERCENT
+            + _loop_percent * (100 - _DATA_PHASE_PERCENT) / 100,
+            2,
         )
         _update_task(task_id, progress=_progress)
 
@@ -141,6 +149,100 @@ def _task_summary(bt: BackTest) -> dict:
         bt.log.error(f"汇总买卖点胜负统计异常：{e}")
         bt.log.error(traceback.format_exc())
     return summary
+
+
+def _sync_kline_data(task_id: str, config: dict) -> list[str]:
+    """
+    回测执行前的数据准备阶段：检测本地K线缺口 -> 在线下载补齐 -> sqlite 入库。
+
+    - 进度占任务总进度的前段（0 -> _DATA_PHASE_PERCENT）；
+    - progress_msg 实时写库，页面「状态/进度」可看到当前正在下载哪个标的/周期；
+    - 在线无数据（如区间超出在线源范围）不失败，标注后继续回测；
+    - 下载异常重试后仍失败则抛出，任务置「失败」。
+    :return: 警告信息列表（如"在线无数据"标注，写入任务完成时的 progress_msg）
+    """
+    from chanlun.kline_sync import (
+        KlineSyncer,
+        SYNC_EMPTY,
+        SYNC_HIT,
+        SYNC_UNREACHABLE,
+        SYNC_UPDATED,
+    )
+
+    _tz_start = fun.str_to_datetime(config["start_datetime"])
+    _tz_end = fun.str_to_datetime(config["end_datetime"])
+    _codes = list(dict.fromkeys([config["base_code"]] + list(config["codes"])))
+    _freqs = list(config["frequencys"])
+
+    _jobs = [(_c, _f) for _c in _codes for _f in _freqs]
+    _total = len(_jobs)
+    _step_percent = _DATA_PHASE_PERCENT / _total if _total > 0 else 0
+    _syncer = KlineSyncer(config["market"])
+    _warnings: list[str] = []
+
+    for _i, (_code, _freq) in enumerate(_jobs):
+        _update_task(
+            task_id,
+            progress=round(_i * _step_percent, 2),
+            progress_msg=f"检查K线数据（{_i + 1}/{_total}）：{_code} {_freq}",
+        )
+        try:
+            _res, _num = _syncer.sync(
+                _code,
+                _freq,
+                _tz_start,
+                _tz_end,
+                progress_cb=lambda _m, _i=_i: _update_task(
+                    task_id,
+                    progress=round(_i * _step_percent, 2),
+                    progress_msg=f"数据准备（{_i + 1}/{_total}）：{_m}",
+                ),
+            )
+        except Exception as e:  # noqa: BLE001
+            raise Exception(
+                f"下载K线数据失败：{_code} {_freq}，{e}"
+            ) from e  # noqa: TRY002
+        if _res == SYNC_EMPTY:
+            _warnings.append(f"{_code} {_freq} 在线无该区间数据")
+            _msg = f"在线无数据，跳过：{_code} {_freq}"
+        elif _res == SYNC_UPDATED:
+            _msg = f"已更新 {_num} 根：{_code} {_freq}"
+        elif _res == SYNC_HIT:
+            _msg = f"本地数据已完整：{_code} {_freq}"
+        elif _res == SYNC_UNREACHABLE:
+            _warnings.append(f"{_code} {_freq} 在线数据源不可达")
+            _msg = f"网络不可达，跳过：{_code} {_freq}"
+        else:
+            _msg = f"暂不支持自动更新：{_code} {_freq}"
+            _warnings.append(f"{_code} {_freq} 市场不支持自动更新")
+        _update_task(
+            task_id,
+            progress=round((_i + 1) * _step_percent, 2),
+            progress_msg=f"数据准备（{_i + 1}/{_total}）：{_msg}",
+        )
+
+    # 基准代码各周期本地数据校验：回测循环时间列表取自 base_code 各周期数据，
+    # 任一周期本地无数据则循环空转（任务"完成"但0交易），提前失败给出明确指引
+    ex_db = _syncer._local_ex()
+    _base_missing = []
+    for _f in _freqs:
+        _bk = ex_db.klines(
+            config["base_code"],
+            _f,
+            start_date=_tz_start.strftime("%Y-%m-%d"),
+            end_date=_tz_end.strftime("%Y-%m-%d"),
+        )
+        if _bk is None or len(_bk) == 0:
+            _base_missing.append(_f)
+    if _base_missing:
+        raise Exception(  # noqa: TRY002
+            "基准代码 {} 在回测区间无 {} 数据（回测循环依赖基准代码的各周期数据，"
+            "缺失将导致回测空转）。baostock 不提供指数分钟级K线，分钟级回测请将"
+            "基准代码改为有分钟数据的标的（如标的本身），或去掉分钟周期".format(
+                config["base_code"], "、".join(_base_missing)
+            )
+        )
+    return _warnings
 
 
 def run_backtest_task(task_id: str):
@@ -203,7 +305,15 @@ def run_backtest_task(task_id: str):
 
     _st = time.time()
     try:
+        # 数据准备阶段：检测缺口 -> 在线下载补齐 -> sqlite 入库（进度 0~10%）
+        _sync_warnings = _sync_kline_data(task_id, _config)
+
         strategy_cls = STRATEGY_REGISTRY[_config["strategy_id"]]["cls"]
+        # 记录回测日志位置：run() 期间引擎会吞掉策略异常仅记日志（backtest.py
+        # 对每个 code 的执行包了 except），跑完后统计增量中的"异常"行数，
+        # 有则告警，避免"策略bug被吞 -> 完成+全0指标"误导用户
+        _log_file = get_data_path() / "logs" / "my_backtest.log"
+        _log_pos = _log_file.stat().st_size if _log_file.is_file() else 0
         bt = BackTest(
             {
                 "mode": _config["mode"],
@@ -233,11 +343,28 @@ def run_backtest_task(task_id: str):
         # 完整结果落 pkl（save 内部会再次 strategy.clear()，无碍）
         bt.save()
 
+        # 完成消息：数据同步阶段有警告（在线无数据等）时附注，便于区分"无数据"与"无信号"
+        # 引擎吞掉的策略异常（backtest.py 循环内 except 只记日志）也统计告警
+        _warns = list(_sync_warnings)
+        if _log_file.is_file():
+            with open(_log_file, encoding="utf-8", errors="replace") as _f:
+                _f.seek(_log_pos)
+                _err_cnt = sum(
+                    1
+                    for _line in _f
+                    if " 异常" in _line or "执行记录持仓信息" in _line
+                )
+            if _err_cnt > 0:
+                _warns.append(f"策略执行捕获 {_err_cnt} 条异常，请检查日志")
+        _finish_msg = "回测完成"
+        if _warns:
+            _finish_msg += "（注意：" + "；".join(_warns[:3]) + "）"
+
         _update_task(
             task_id,
             state=TASK_STATE_SUCCESS,
             progress=100,
-            progress_msg="回测完成",
+            progress_msg=_finish_msg,
             elapsed=round(time.time() - _st, 2),
             finish_dt=datetime.datetime.now(),
             **summary,

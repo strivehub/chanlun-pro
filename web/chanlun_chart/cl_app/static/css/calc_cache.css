@@ -56,21 +56,22 @@
   font-size: 12px;
   line-height: 20px;
 }
+/* 标签配色：浅底深字（勿用 --lay-color-*-1 系列，其为极浅 tint，配白字不可读） */
 .cc-tag-ok {
-  background: var(--lay-color-green-1, #16b777);
-  color: #fff;
+  background: #e8fff2;
+  color: #0f7a43;
 }
 .cc-tag-warn {
-  background: var(--lay-color-orange-1, #ffb800);
-  color: #fff;
+  background: #fffce8;
+  color: #9a6700;
 }
 .cc-tag-danger {
-  background: var(--lay-color-red-1, #ff5722);
-  color: #fff;
+  background: #fff1e8;
+  color: #d2361a;
 }
 .cc-tag-gray {
-  background: var(--lay-color-fill-2, #999);
-  color: #fff;
+  background: #ececec;
+  color: #555;
 }
 .cc-detail {
   max-width: 260px;

@@ -24,7 +24,10 @@ from pathlib import Path
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from chanlun import fun
-from chanlun.backtesting.strategy_registry import check_strategy_usable
+from chanlun.backtesting.strategy_registry import (
+    check_strategy_freqs,
+    check_strategy_usable,
+)
 from chanlun.backtesting.task_runner import (
     TASK_STATE_CANCEL,
     TASK_STATE_FAIL,
@@ -173,6 +176,9 @@ class BacktestTasks(object):
             return False, "回测代码不能为空", ""
         if not frequencys:
             return False, "回测周期不能为空", ""
+        ok, msg = check_strategy_freqs(strategy_id, frequencys)
+        if not ok:
+            return False, msg, ""
 
         task_id = uuid.uuid4().hex
         try:

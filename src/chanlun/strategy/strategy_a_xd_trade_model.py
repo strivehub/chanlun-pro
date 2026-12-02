@@ -20,26 +20,26 @@ class StrategyAXDTradeModel(Strategy):
         self._run_codes = []
         self._date_day_key = 0
         self._trade_infos = {
-            "SHSE.60": {
-                "code": "SHSE.000001",
+            "60": {
+                "code": "SH.000001",
                 "name": "上证指数",
                 "trade": True,
                 "trade_days": [],
             },
-            "SHSE.68": {
-                "code": "SHSE.000688",
+            "68": {
+                "code": "SH.000688",
                 "name": "科创板块",
                 "trade": True,
                 "trade_days": [],
             },
-            "SZSE.00": {
-                "code": "SZSE.399001",
+            "00": {
+                "code": "SZ.399001",
                 "name": "深证成指",
                 "trade": True,
                 "trade_days": [],
             },
-            "SZSE.30": {
-                "code": "SZSE.399006",
+            "30": {
+                "code": "SZ.399006",
                 "name": "创业板指",
                 "trade": True,
                 "trade_days": [],
@@ -86,7 +86,11 @@ class StrategyAXDTradeModel(Strategy):
         # 循环获取所有代码数据，初步判断代码是否可以进行交易
         self._run_codes = []
         for code in bt.codes:
-            if self._trade_infos[code[:7]]["trade"] is False:
+            # 取代码数字段前两位作为板块 key（兼容 SH.600519 / SHSE.600519 等前后缀格式）
+            _board = code.split(".")[1][0:2]
+            if _board not in self._trade_infos.keys():
+                continue
+            if self._trade_infos[_board]["trade"] is False:
                 continue
             cd = bt.datas.get_cl_data(code, bt.frequencys[0], bt.cl_config)
             if len(cd.get_xds()) > 0:

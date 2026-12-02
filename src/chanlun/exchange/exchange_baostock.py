@@ -152,6 +152,11 @@ class ExchangeBaostock(Exchange):
             # 获取一条记录，将记录合并在一起
             data_list.append(rs.get_row_data())
         kline = pd.DataFrame(data_list, columns=rs.fields)
+        if kline.empty:
+            # 在线查询无该区间数据（返回 0 行），分钟级合成分支的空 DataFrame
+            # 没有 date 列，sort_values 会 KeyError，这里直接返回 None，
+            # 由上层（kline_sync）按"在线无数据"处理
+            return None
         kline["date"] = pd.to_datetime(kline["date"])
         kline["date"] = kline["date"].apply(self.__convert_date)
         kline["open"] = pd.to_numeric(kline["open"])

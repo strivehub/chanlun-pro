@@ -36,7 +36,7 @@ class StrategyADMMDTest(Strategy):
         self.bi_bcs = ["bi", "pz", "qs"]
         self.xd_bcs = ["xd", "pz", "qs"]
 
-        self.zs_code = "SHSE.000001"  # 上证指数的代码
+        self.zs_code = "SH.000001"  # 上证指数的代码
 
     def clear(self):
         self.tz = None
