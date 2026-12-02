@@ -177,6 +177,9 @@ def run_backtest_task(task_id: str):
             "fee_rate": task.fee_rate,
             "max_pos": task.max_pos,
             "buy_delay_mode": task.buy_delay_mode,
+            "stop_loss_pct": task.stop_loss_pct,
+            "take_profit_pct": task.take_profit_pct,
+            "max_hold_days": task.max_hold_days,
             "cl_config": json.loads(task.cl_config),
         }
         _pkl_file = task.pkl_file
@@ -216,6 +219,9 @@ def run_backtest_task(task_id: str):
                 "cl_config": _config["cl_config"],
                 "strategy": strategy_cls(),
                 "buy_delay_mode": _config["buy_delay_mode"] or "confirm_next",
+                "stop_loss_pct": _config.get("stop_loss_pct"),
+                "take_profit_pct": _config.get("take_profit_pct"),
+                "max_hold_days": _config.get("max_hold_days"),
                 "save_file": _pkl_file,
             }
         )

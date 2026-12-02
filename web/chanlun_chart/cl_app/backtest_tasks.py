@@ -156,6 +156,9 @@ class BacktestTasks(object):
         max_pos: int,
         buy_delay_mode: str,
         cl_config: dict,
+        stop_loss_pct: float | None = None,
+        take_profit_pct: float | None = None,
+        max_hold_days: int | None = None,
     ) -> tuple[bool, str, str]:
         """
         新建回测任务：校验 -> 写 DB（待运行）-> 立即调度执行
@@ -190,6 +193,9 @@ class BacktestTasks(object):
                         fee_rate=fee_rate,
                         max_pos=max_pos,
                         buy_delay_mode=buy_delay_mode,
+                        stop_loss_pct=stop_loss_pct,
+                        take_profit_pct=take_profit_pct,
+                        max_hold_days=max_hold_days,
                         cl_config=json.dumps(cl_config, ensure_ascii=False),
                         state=TASK_STATE_WAITING,
                         progress=0,
@@ -265,6 +271,9 @@ class BacktestTasks(object):
                 "fee_rate": task.fee_rate,
                 "max_pos": task.max_pos,
                 "buy_delay_mode": task.buy_delay_mode,
+                "stop_loss_pct": task.stop_loss_pct,
+                "take_profit_pct": task.take_profit_pct,
+                "max_hold_days": task.max_hold_days,
                 "cl_config": json.loads(task.cl_config),
             }
         return self.add_task(**_params)

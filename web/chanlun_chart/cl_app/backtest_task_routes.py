@@ -155,6 +155,63 @@ def _load_bt(task: TableByBacktestTask) -> BackTest:
     return bt
 
 
+def _risk_params(params) -> tuple:
+    """表单风控参数：空/非法值 -> None（不启用）"""
+    def _f(name):
+        v = (params.get(name) or "").strip()
+        if not v:
+            return None
+        try:
+            return float(v)
+        except ValueError:
+            return None
+
+    def _i(name):
+        v = (params.get(name) or "").strip()
+        if not v:
+            return None
+        try:
+            v = float(v)
+            return int(v) if v == int(v) else None
+        except ValueError:
+            return None
+
+    return _f("stop_loss_pct"), _f("take_profit_pct"), _i("max_hold_days")
+
+
+def _extra_metrics(bt: BackTest) -> dict:
+    """
+    轻量扩展指标（B 轻量版）：
+    - excess_return 超额收益：总收益 - 基准收益
+    - profit_factor 盈亏比：盈利单利润和 / 亏损单亏损和
+    - avg_hold_days 平均持仓天数：已平仓持仓的自然日均值
+    """
+    # 注意：excess_return 不在此计算（由调用方用 total/base_return 求差），避免覆盖
+    metrics = {"profit_factor": None, "avg_hold_days": None}
+    try:
+        df = bt.positions()
+        if df is not None and len(df) > 0:
+            profits = df["profit"].astype(float)
+            win_sum = profits[profits > 0].sum()
+            loss_sum = abs(profits[profits < 0].sum())
+            if loss_sum > 0:
+                metrics["profit_factor"] = round(win_sum / loss_sum, 2)
+            elif win_sum > 0:
+                metrics["profit_factor"] = None  # 无亏损单，盈亏比无意义
+            open_dt = df["open_datetime"]
+            close_dt = df["close_datetime"]
+            held = [
+                (c - o).days
+                for o, c in zip(open_dt, close_dt)
+                if o is not None and c is not None
+            ]
+            if held:
+                metrics["avg_hold_days"] = round(sum(held) / len(held), 1)
+    except Exception as e:  # noqa: BLE001
+        log.error(f"计算扩展指标异常：{e}")
+    return metrics
+
+
 def _mmd_stats(bt: BackTest) -> list[dict]:
     """买卖点分类统计（从 trader.results 汇总，trade/signal 模式通用）"""
     rows = []
@@ -250,6 +307,7 @@ def register_backtest_task_routes(app, backtest_tasks):
         if not base_code:
             base_code = _DEFAULT_BASE_CODES.get(market, codes[0] if codes else "")
 
+        stop_loss_pct, take_profit_pct, max_hold_days = _risk_params(params)
         try:
             ok, msg, task_id = backtest_tasks.add_task(
                 task_name=params.get("task_name", "").strip(),
@@ -266,6 +324,9 @@ def register_backtest_task_routes(app, backtest_tasks):
                 max_pos=int(params.get("max_pos", 5)),
                 buy_delay_mode=params.get("buy_delay_mode", "confirm_next"),
                 cl_config=cl_config,
+                stop_loss_pct=stop_loss_pct,
+                take_profit_pct=take_profit_pct,
+                max_hold_days=max_hold_days,
             )
         except (TypeError, ValueError) as e:
             return _json_safe({"ok": False, "msg": f"参数格式错误：{e}"})
@@ -322,6 +383,12 @@ def register_backtest_task_routes(app, backtest_tasks):
             "base_return": res.get("base_return"),
             "total_fee": res.get("total_fee"),
         }
+        # B 轻量版扩展指标：超额收益/盈亏比/平均持仓天数
+        _tr = res.get("total_return")
+        _br = res.get("base_return")
+        if _tr is not None and _br is not None:
+            summary["excess_return"] = round(_tr - _br, 2)
+        summary.update(_extra_metrics(bt))
         return _json_safe(
             {
                 "ok": True,

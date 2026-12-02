@@ -6,7 +6,7 @@
   <link rel="shortcut icon" href="{{ url_for('static', filename='favicon.ico') }}" />
   <link rel="stylesheet" href="{{ url_for('static', filename='css/layui.css') }}" />
   <link rel="stylesheet" href="{{ url_for('static', filename='css/layui-theme-dark.css') }}" />
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/backtest_task.css') }}?version=1.0.1" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/backtest_task.css') }}?version=1.0.3" />
 </head>
 <body>
   <div class="bt-task-wrap">
@@ -99,10 +99,11 @@
 
             <div class="bt-form-row">
               <label class="layui-form-label"><em>*</em>标的代码</label>
-              <div class="layui-input-block">
+              <div class="layui-input-block bt-codes-wrap">
                 <input type="text" name="codes" id="bt-f-codes" autocomplete="off"
-                       class="layui-input" placeholder="逗号分隔，如：SH.600519,SH.000001" />
-                <div class="bt-field-hint">行情需已入库（回测从本地DB回放），如 SH.600519；基准代码默认取市场指数，可用英文冒号前的输入框下方高级项覆盖</div>
+                       class="layui-input" placeholder="逗号分隔，如：SH.600519,SH.000001；输入简称/拼音首字母自动联想" />
+                <div class="bt-codes-suggest" id="bt-codes-suggest"></div>
+                <div class="bt-field-hint">行情需已入库（回测从本地DB回放），如 SH.600519；基准代码默认取市场指数，可用输入框下方的基准代码项覆盖</div>
               </div>
             </div>
 
@@ -122,6 +123,12 @@
               <div class="layui-input-inline">
                 <input type="text" name="end_datetime" id="bt-f-end" autocomplete="off"
                        class="layui-input" placeholder="结束日期" readonly />
+              </div>
+              <div class="bt-quick-dates" id="bt-quick-dates">
+                <span class="bt-quick-date" data-months="1">近1月</span>
+                <span class="bt-quick-date" data-months="3">近3月</span>
+                <span class="bt-quick-date" data-months="6">近半年</span>
+                <span class="bt-quick-date" data-months="12">近1年</span>
               </div>
             </div>
 
@@ -155,6 +162,25 @@
             </div>
 
             <div class="bt-form-row">
+              <label class="layui-form-label">止损(%)</label>
+              <div class="layui-input-inline">
+                <input type="number" name="stop_loss_pct" id="bt-f-stop-loss" autocomplete="off"
+                       class="layui-input" min="0" step="0.5" placeholder="留空不启用" />
+              </div>
+              <label class="layui-form-label">止盈(%)</label>
+              <div class="layui-input-inline">
+                <input type="number" name="take_profit_pct" id="bt-f-take-profit" autocomplete="off"
+                       class="layui-input" min="0" step="0.5" placeholder="留空不启用" />
+              </div>
+              <label class="layui-form-label">最长持仓</label>
+              <div class="layui-input-inline">
+                <input type="number" name="max_hold_days" id="bt-f-max-hold-days" autocomplete="off"
+                       class="layui-input" min="1" step="1" placeholder="天数，留空不启用" />
+              </div>
+              <div class="bt-field-hint">任务级风控：持仓浮亏达到止损%、浮盈达到止盈% 或持仓超过最长天数时强制平仓；三项均留空则不启用</div>
+            </div>
+
+            <div class="bt-form-row">
               <label class="layui-form-label">基准代码</label>
               <div class="layui-input-block">
                 <input type="text" name="base_code" id="bt-f-base-code" autocomplete="off"
@@ -165,8 +191,34 @@
             <div class="bt-form-row">
               <label class="layui-form-label">缠论配置</label>
               <div class="layui-input-block">
-                <textarea name="cl_config" id="bt-f-cl-config" class="layui-textarea"
-                          placeholder='留空使用市场级默认缠论配置；也可粘贴完整 JSON 覆盖'></textarea>
+                <select name="cl_preset" id="bt-f-cl-preset" lay-filter="btFClPreset">
+                  <option value="common">市场通用配置（与图表页「设置」一致，推荐）</option>
+                  <option value="std_old">标准老笔（作者默认值，忽略图表页设置）</option>
+                  <option value="std_new">标准新笔（bi_type_new，忽略图表页设置）</option>
+                  <option value="custom">自定义 JSON（高级）</option>
+                </select>
+                <textarea name="cl_config" id="bt-f-cl-config" class="layui-textarea bt-cl-custom"
+                          placeholder='粘贴 JSON 覆盖缠论计算参数，如：{"bi_type": "bi_type_new"}'></textarea>
+                <div class="bt-field-hint">
+                  缠论配置控制回测中 K线 → 分型 → 笔 → 线段 → 中枢 → 买卖点的计算方式，策略信号全部来自这些结构；未配置的项自动用引擎默认值补全。
+                </div>
+                <details class="bt-cl-docs">
+                  <summary>查看常用配置项说明</summary>
+                  <table class="bt-cl-docs-table">
+                    <thead><tr><th>配置项</th><th>可选值</th><th>说明</th></tr></thead>
+                    <tbody>
+                      <tr><td>bi_type</td><td>bi_type_old / bi_type_new</td><td>老笔（默认）按标准笔规则划分，新笔按缠中说禅原文笔规则</td></tr>
+                      <tr><td>bi_bzh</td><td>bi_bzh_yes / bi_bzh_no</td><td>笔是否进行包含关系标准化处理</td></tr>
+                      <tr><td>fx_qy</td><td>fx_qy_three / fx_qy_middle</td><td>分型区间取哪根K线：三根缠论K线 / 中间一根</td></tr>
+                      <tr><td>fx_bh</td><td>fx_bh_yes / fx_bh_dingdi / fx_bh_diding / fx_bh_no</td><td>顶底分型的包含关系约束严格程度（yes 最宽松）</td></tr>
+                      <tr><td>xd_qj</td><td>xd_qj_dd / xd_qj_ck / xd_qj_k</td><td>线段区间取值：顶底点 / 缠论K线高低 / 原始K线高低</td></tr>
+                      <tr><td>zs_cd</td><td>zs_cd_three / zs_cd_more</td><td>中枢区间依据：前三段重叠 / 全部段重叠</td></tr>
+                      <tr><td>cl_mmd_cal_qs_1mmd</td><td>1 / 0</td><td>两中枢及以上趋势背驰是否产生一类买卖点</td></tr>
+                      <tr><td>cl_mmd_cal_not_in_zs_3mmd</td><td>1 / 0</td><td>回调不进中枢是否产生三类买卖点</td></tr>
+                      <tr><td>idx_macd_fast / slow / signal</td><td>数字</td><td>MACD 参数，影响背驰力度判断（默认 12/26/9）</td></tr>
+                    </tbody>
+                  </table>
+                </details>
               </div>
             </div>
 
@@ -275,6 +327,6 @@
   <script src="{{ url_for('static', filename='jquery-3.7.0.min.js') }}"></script>
   <script src="{{ url_for('static', filename='layui.js') }}"></script>
   <script src="{{ url_for('static', filename='echarts.min.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/backtest_task.js') }}?version=1.0.1"></script>
+  <script src="{{ url_for('static', filename='js/backtest_task.js') }}?version=1.0.3"></script>
 </body>
 </html>

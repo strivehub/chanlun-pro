@@ -127,6 +127,55 @@ def migrate_tv_storage_schema(engine) -> list:
     return executed
 
 
+# cl_backtest_tasks 风控配置列（MySQL / SQLite 分别给出 DDL；NULL 表示未启用）
+_BACKTEST_TASK_RISK_COLUMNS = ("stop_loss_pct", "take_profit_pct", "max_hold_days")
+_MYSQL_BT_RISK_DDL = {
+    "stop_loss_pct": (
+        "ALTER TABLE `cl_backtest_tasks` ADD COLUMN `stop_loss_pct` FLOAT NULL "
+        "COMMENT '任务级止损百分比(%)，NULL不启用'"
+    ),
+    "take_profit_pct": (
+        "ALTER TABLE `cl_backtest_tasks` ADD COLUMN `take_profit_pct` FLOAT NULL "
+        "COMMENT '任务级止盈百分比(%)，NULL不启用'"
+    ),
+    "max_hold_days": (
+        "ALTER TABLE `cl_backtest_tasks` ADD COLUMN `max_hold_days` INT NULL "
+        "COMMENT '最长持仓自然日数，NULL不启用'"
+    ),
+}
+_SQLITE_BT_RISK_DDL = {
+    "stop_loss_pct": "ALTER TABLE cl_backtest_tasks ADD COLUMN stop_loss_pct FLOAT",
+    "take_profit_pct": "ALTER TABLE cl_backtest_tasks ADD COLUMN take_profit_pct FLOAT",
+    "max_hold_days": "ALTER TABLE cl_backtest_tasks ADD COLUMN max_hold_days INT",
+}
+
+
+def migrate_backtest_task_schema(engine) -> list:
+    """幂等补齐 cl_backtest_tasks 的风控配置列，返回本次实际执行的列名。
+
+    create_all 不会为已存在的表补列，因此这里检查现有列后按需 ALTER。
+    MySQL 与 SQLite 均可重复执行；已存在列直接跳过。
+    """
+    inspector = inspect(engine)
+    if not inspector.has_table("cl_backtest_tasks"):
+        return []
+
+    existing = {col["name"] for col in inspector.get_columns("cl_backtest_tasks")}
+    if engine.dialect.name == "mysql":
+        ddl_map = _MYSQL_BT_RISK_DDL
+    else:
+        ddl_map = _SQLITE_BT_RISK_DDL
+
+    executed = []
+    with engine.begin() as conn:
+        for column_name in _BACKTEST_TASK_RISK_COLUMNS:
+            if column_name in existing:
+                continue
+            conn.execute(text(ddl_map[column_name]))
+            executed.append(column_name)
+    return executed
+
+
 class TableByCache(Base):
     # 各种乱七八杂的信息
     __tablename__ = "cl_cache"
@@ -482,6 +531,10 @@ class TableByBacktestTask(Base):
     fee_rate = Column(Float, comment="手续费率")
     max_pos = Column(Integer, comment="最大持仓数量")
     buy_delay_mode = Column(String(20), comment="买入时机模式")
+    # 任务级风控配置（NULL/0 表示不启用）
+    stop_loss_pct = Column(Float, comment="任务级止损百分比(%)，NULL不启用")
+    take_profit_pct = Column(Float, comment="任务级止盈百分比(%)，NULL不启用")
+    max_hold_days = Column(Integer, comment="最长持仓自然日数，NULL不启用")
     cl_config = Column(Text, comment="缠论配置 JSON")
     state = Column(String(20), comment="任务状态：待运行/运行中/已完成/失败/已取消/已中断")
     progress = Column(Float, comment="执行进度(%)")
@@ -543,6 +596,8 @@ class DB:
 
         # 新表由 create_all 建，cl_tv_charts 的历史表靠幂等 ALTER 补齐新列
         migrate_tv_storage_schema(self.engine)
+        # cl_backtest_tasks 历史表幂等补齐风控配置列
+        migrate_backtest_task_schema(self.engine)
 
         self.__cache_tables = {}
 

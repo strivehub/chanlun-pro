@@ -132,15 +132,29 @@
   padding-top: 8px;
 }
 .bt-form-row {
+  /* flex 布局让 label 与输入框严格成对相邻
+   * （layui 的 .layui-input-inline 只在 .layui-form-item 内才 float:left，
+   *  本表单行是 .bt-form-row，float label 会聚堆导致输入框远离文字） */
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   margin-bottom: 14px;
 }
+/* 收紧 label 宽度并去掉左内边距，让输入框紧贴文字 */
 .bt-form-row .layui-form-label {
-  width: 100px;
+  width: 70px;
+  padding-left: 0;
+  padding-right: 6px;
+  float: none; /* flex 内不需要浮动 */
+  box-sizing: content-box;
 }
 .bt-form-row .layui-input-block {
-  margin-left: 130px;
+  flex: 1;
+  min-width: 300px;
+  margin-left: 0;
 }
 .bt-form-row .layui-input-inline {
+  width: 150px;
   margin-left: 0;
   margin-right: 10px;
 }
@@ -155,6 +169,8 @@
   margin-top: 4px;
   line-height: 1.5;
   white-space: normal;
+  /* flex 行内直接子元素时占满整行 */
+  flex-basis: 100%;
 }
 .bt-strategy-memo {
   color: var(--lay-color-text-3, #888);
@@ -166,15 +182,76 @@
   background: var(--lay-color-fill-1, #f7f8fa);
   border-radius: 4px;
 }
-.bt-freq-box .bt-freq-item {
+#bt-freq-box .bt-freq-item {
   display: inline-block;
-  margin-right: 12px;
+  margin-right: 24px;
   cursor: pointer;
   user-select: none;
   font-size: 13px;
+  line-height: 16px;
 }
-.bt-freq-box .bt-freq-item input {
+#bt-freq-box .bt-freq-item input {
   margin-right: 3px;
+  vertical-align: -2px;
+}
+
+/* 标的代码联想下拉 */
+.bt-codes-wrap {
+  position: relative;
+}
+.bt-codes-suggest {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 999;
+  min-width: 320px;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--lay-color-border-2, #d2d2d2);
+  border-radius: 4px;
+  background: var(--lay-color-bg-2, #fff);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  display: none;
+}
+.bt-codes-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--lay-color-text-1, #333);
+}
+.bt-codes-item:hover {
+  background: var(--lay-color-fill-1, #f2f2f2);
+}
+.bt-codes-sym {
+  font-weight: 600;
+}
+.bt-codes-desc {
+  color: var(--lay-color-text-3, #888);
+}
+
+/* 起止日期快捷选项 */
+.bt-quick-dates {
+  display: inline-block;
+  margin-left: 6px;
+}
+.bt-quick-date {
+  display: inline-block;
+  padding: 0 8px;
+  margin-right: 6px;
+  font-size: 12px;
+  line-height: 24px;
+  border: 1px solid var(--lay-color-border-2, #d2d2d2);
+  border-radius: 3px;
+  cursor: pointer;
+  background: var(--lay-color-bg-2, #fff);
+  color: var(--lay-color-text-2, #555);
+}
+.bt-quick-date:hover {
+  border-color: #16b777;
+  color: #16b777;
 }
 .bt-add-msg {
   margin-left: 12px;
@@ -297,6 +374,45 @@
   cursor: not-allowed;
 }
 .bt-pager .bt-page-info { color: var(--lay-color-text-3, #888); margin-left: 8px; }
+
+/* 缠论配置：自定义 JSON 输入（默认隐藏，选"自定义"时显示） */
+.bt-cl-custom {
+  display: none;
+  margin-top: 8px;
+  min-height: 70px;
+  font-size: 12px;
+}
+/* 配置项说明（可折叠） */
+.bt-cl-docs {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.bt-cl-docs summary {
+  cursor: pointer;
+  color: #16b777;
+  user-select: none;
+  line-height: 22px;
+}
+.bt-cl-docs-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 6px;
+  font-size: 12px;
+  background: var(--lay-color-bg-2, #fff);
+  color: var(--lay-color-text-1, #333);
+}
+.bt-cl-docs-table th,
+.bt-cl-docs-table td {
+  border: 1px solid var(--lay-color-border-1, #f0f0f0);
+  padding: 4px 8px;
+  text-align: left;
+  white-space: normal;
+  word-break: break-all;
+}
+.bt-cl-docs-table th {
+  background: var(--lay-color-bg-3, #f7f8fa);
+  color: var(--lay-color-text-2, #555);
+}
 
 /* K线 iframe */
 .bt-kline-select {

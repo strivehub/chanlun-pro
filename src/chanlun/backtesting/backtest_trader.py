@@ -24,6 +24,9 @@ class BackTestTrader(Trader):
         max_pos=10,
         log=None,
         buy_delay_mode="confirm_next",
+        stop_loss_pct=None,
+        take_profit_pct=None,
+        max_hold_days=None,
     ):
         """
         交易者初始化
@@ -36,6 +39,9 @@ class BackTestTrader(Trader):
             immediate 信号触发当根K线收盘价立即买入（旧行为）
             signal_next 信号出现日后一根K线收盘价买入
             confirm_next 信号确认（所在笔/段 is_done 定型）日后一根K线收盘价买入（默认）
+        :param stop_loss_pct: 任务级止损百分比(%)，如 8 表示浮亏达 8% 强制平仓；None 不启用
+        :param take_profit_pct: 任务级止盈百分比(%)，如 15 表示浮盈达 15% 强制平仓；None 不启用
+        :param max_hold_days: 最长持仓自然日数，超期强制平仓；None 不启用
         """
 
         if mode not in ["signal", "trade", "real", "online"]:
@@ -73,6 +79,11 @@ class BackTestTrader(Trader):
         self.buy_delay_mode = buy_delay_mode
         # 等待执行的延迟买入队列 [{'code', 'opt', 'key', 'first_date', 'confirm_date'}]
         self.pending_buy_opts: list[dict] = []
+
+        # 任务级风控配置（None 表示不启用；在 run 盯盘循环中对所有持仓统一执行，优先于策略平仓信号）
+        self.stop_loss_pct = stop_loss_pct
+        self.take_profit_pct = take_profit_pct
+        self.max_hold_days = max_hold_days
 
         # 资金情况
         self.balance = init_balance if mode == "trade" else 0
@@ -417,6 +428,49 @@ class BackTestTrader(Trader):
         self.pending_buy_opts = remains
         return
 
+    def _check_task_risk_control(self, pos) -> object | None:
+        """
+        任务级风控检查（在 run 盯盘循环中对所有持仓统一执行）
+        - stop_loss_pct: 浮亏达到百分比强制平仓（止损）
+        - take_profit_pct: 浮盈达到百分比强制平仓（止盈）
+        - max_hold_days: 持仓自然日数超期强制平仓
+        命中返回平仓 Operation，未命中返回 None
+        """
+        if self.stop_loss_pct is None and self.take_profit_pct is None and self.max_hold_days is None:
+            return None
+
+        opt = None
+        profit_rate = pos.profit_rate * 100
+        if self.stop_loss_pct is not None and profit_rate <= -self.stop_loss_pct:
+            opt = Operation(
+                opt="sell",
+                mmd=pos.mmd,
+                msg=f"任务风控: 止损 (亏损 {profit_rate:.2f}% <= -{self.stop_loss_pct}%)",
+                code=pos.code,
+                close_uid="clear",
+            )
+        elif self.take_profit_pct is not None and profit_rate >= self.take_profit_pct:
+            opt = Operation(
+                opt="sell",
+                mmd=pos.mmd,
+                msg=f"任务风控: 止盈 (盈利 {profit_rate:.2f}% >= {self.take_profit_pct}%)",
+                code=pos.code,
+                close_uid="clear",
+            )
+        elif self.max_hold_days is not None:
+            now_dt = self.get_now_datetime()
+            if pos.open_datetime is not None and now_dt is not None:
+                hold_days = (now_dt - pos.open_datetime).days
+                if hold_days >= self.max_hold_days:
+                    opt = Operation(
+                        opt="sell",
+                        mmd=pos.mmd,
+                        msg=f"任务风控: 超期平仓 (持仓 {hold_days} 天 >= {self.max_hold_days} 天)",
+                        code=pos.code,
+                        close_uid="clear",
+                    )
+        return opt
+
     # 运行的唯一入口
     def run(self, code, is_filter=False):
         # 如果设置开始执行时间，并且当前时间小于等于设置的时间，则不执行策略
@@ -433,6 +487,13 @@ class BackTestTrader(Trader):
         for pos in self.positions.values():
             if pos.code != code or pos.amount == 0:
                 continue
+
+            # 任务级风控检查（止损/止盈/最长持仓），命中则强制平仓，优先于策略平仓信号
+            risk_opt = self._check_task_risk_control(pos)
+            if risk_opt is not None:
+                self.execute(code, risk_opt, pos)
+                continue
+
             _time = time.time()
             opts = self.strategy.close(
                 code=code, mmd=pos.mmd, pos=pos, market_data=self.datas

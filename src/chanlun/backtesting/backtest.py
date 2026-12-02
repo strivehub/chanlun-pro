@@ -107,6 +107,10 @@ class BackTest:
             # 买入延迟模式：immediate 触发当根K线立即买入；signal_next 信号出现日后一根K线买入；
             # confirm_next 信号确认（所在笔/段定型）日后一根K线买入（默认）
             buy_delay_mode=config.get("buy_delay_mode", "confirm_next"),
+            # 任务级风控（None 不启用）：止损%/止盈%/最长持仓自然日
+            stop_loss_pct=config.get("stop_loss_pct"),
+            take_profit_pct=config.get("take_profit_pct"),
+            max_hold_days=config.get("max_hold_days"),
         )
         self.trader.set_strategy(self.strategy)
         self.datas = BackTestKlines(
@@ -632,8 +636,9 @@ class BackTest:
                 end_date=self.end_datetime,
                 args={"limit": None},
             )
-            base_open = float(base_klines.iloc[0]["open"])
-            base_close = float(base_klines.iloc[-1]["close"])
+            # 基准代码在回测区间无K线数据时，基准相关指标置 None，不影响其它结果输出
+            base_open = float(base_klines.iloc[0]["open"]) if len(base_klines) > 0 else None
+            base_close = float(base_klines.iloc[-1]["close"]) if len(base_klines) > 0 else None
 
             # 每年交易日设置
             annual_days = 240 if self.market in ["a", "us", "hkfutures"] else 365
@@ -651,6 +656,30 @@ class BackTest:
                 new_day_balances, orient="index", columns=["balance"]
             )
             df.index.name = "date"
+            if df.empty:
+                # 回测区间无任何K线数据时（无资金变化记录），返回降级结果避免越界
+                res.update(
+                    {
+                        "start_date": None,
+                        "end_date": None,
+                        "total_days": 0,
+                        "init_balance": self.init_balance,
+                        "end_balance": self.init_balance,
+                        "total_fee": self.trader.fee_total,
+                        "base_return": None,
+                        "base_annual_return": None,
+                        "total_return": 0.0,
+                        "annual_return": 0.0,
+                        "max_drawdown": 0.0,
+                        "max_ddpercent": 0.0,
+                        "max_drawdown_duration": 0,
+                        "daily_return": 0.0,
+                        "return_std": 0.0,
+                        "sharpe_ratio": 0.0,
+                        "return_drawdown_ratio": 0.0,
+                    }
+                )
+                return res
             pre_balance = df["balance"].shift(1)
             pre_balance.iloc[0] = self.init_balance
             x = df["balance"] / pre_balance
@@ -692,9 +721,14 @@ class BackTest:
 
             # 总的手续费
             total_fee = self.trader.fee_total
-            base_annual_return = (
-                (base_close / base_open - 1) / total_days * annual_days * 100
-            )
+            if base_open is not None and base_open != 0:
+                base_annual_return = (
+                    (base_close / base_open - 1) / total_days * annual_days * 100
+                )
+                base_return = (base_close - base_open) / base_open * 100
+            else:
+                base_annual_return = None
+                base_return = None
 
             res["start_date"] = start_date
             res["end_date"] = end_date
@@ -702,7 +736,7 @@ class BackTest:
             res["init_balance"] = self.init_balance
             res["end_balance"] = end_balance
             res["total_fee"] = total_fee
-            res["base_return"] = (base_close - base_open) / base_open * 100
+            res["base_return"] = base_return
             res["base_annual_return"] = base_annual_return
             res["total_return"] = total_return
             res["annual_return"] = annual_return
@@ -871,9 +905,12 @@ class BackTest:
             print(
                 f"起始资金：{res['init_balance']:,.2f} 结束资金：{res['end_balance']:,.2f} 总手续费：{res['total_fee']:,.2f}"
             )
-            print(
-                f"基准收益率：{res['base_return']:,.2f}%  基准年化收益：{res['base_annual_return']:,.2f}%%"
-            )
+            if res["base_return"] is not None:
+                print(
+                    f"基准收益率：{res['base_return']:,.2f}%  基准年化收益：{res['base_annual_return']:,.2f}%%"
+                )
+            else:
+                print("基准收益率：基准代码在回测区间无数据，未计算")
             print(
                 f"总收益率：{res['total_return']:,.2f}% 年化收益率：{res['annual_return']:,.2f}%"
             )

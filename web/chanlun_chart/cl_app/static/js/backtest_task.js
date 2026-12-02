@@ -310,6 +310,108 @@
     return freqs;
   }
 
+  // ---------------------------------------------------------------
+  // 标的代码简称联想（复用首页 /tv/search，拼音首字母同 supported）
+  // ---------------------------------------------------------------
+  var codeSuggestTimer = null;
+  function bindCodesSuggest() {
+    var $input = $("#bt-f-codes");
+    var $box = $("#bt-codes-suggest");
+    $input.on("input", function () {
+      if (codeSuggestTimer) clearTimeout(codeSuggestTimer);
+      var val = $input.val();
+      // 取最后一个逗号后的片段作为检索词
+      var idx = Math.max(val.lastIndexOf(","), val.lastIndexOf("，"));
+      var last = (idx >= 0 ? val.slice(idx + 1) : val).trim();
+      if (!last) {
+        $box.hide().empty();
+        return;
+      }
+      codeSuggestTimer = setTimeout(function () {
+        $.getJSON(
+          "/tv/search?limit=20&type=&query=" +
+            encodeURIComponent(last) +
+            "&exchange=" +
+            $("#bt-f-market").val(),
+          function (res) {
+            if (!res || !res.length) {
+              $box.hide().empty();
+              return;
+            }
+            var html = "";
+            for (var i = 0; i < res.length; i++) {
+              var r = res[i];
+              html +=
+                '<div class="bt-codes-item" data-code="' + escapeHtml(r.symbol) +
+                '"><span class="bt-codes-sym">' + escapeHtml(r.symbol) +
+                '</span><span class="bt-codes-desc">' + escapeHtml(r.description || "") +
+                "</span></div>";
+            }
+            $box.html(html).show();
+          }
+        );
+      }, 250);
+    });
+    $box.on("mousedown", ".bt-codes-item", function () {
+      var code = $(this).data("code");
+      var val = $input.val();
+      var idx = Math.max(val.lastIndexOf(","), val.lastIndexOf("，"));
+      var head = idx >= 0 ? val.slice(0, idx + 1) : "";
+      $input.val((head ? head + " " : "") + code);
+      $box.hide().empty();
+    });
+    $(document).on("click", function (e) {
+      if (!$(e.target).closest(".bt-codes-wrap").length) $box.hide();
+    });
+  }
+
+  // ---------------------------------------------------------------
+  // 起止日期快捷选项
+  // ---------------------------------------------------------------
+  function fmtDate(d) {
+    var m = d.getMonth() + 1;
+    var day = d.getDate();
+    return (
+      d.getFullYear() +
+      "-" +
+      (m < 10 ? "0" + m : m) +
+      "-" +
+      (day < 10 ? "0" + day : day)
+    );
+  }
+  function bindQuickDates() {
+    $("#bt-quick-dates").on("click", ".bt-quick-date", function () {
+      var months = Number($(this).data("months"));
+      var end = new Date();
+      var start = new Date();
+      start.setMonth(start.getMonth() - months);
+      $("#bt-f-start").val(fmtDate(start));
+      $("#bt-f-end").val(fmtDate(end));
+    });
+  }
+
+  // 缠论配置预设：对应后端 CL 计算引擎的配置项（未列出的项由引擎默认值补全）
+  var CL_PRESETS = {
+    std_old: '{"bi_type": "bi_type_old"}',
+    std_new: '{"bi_type": "bi_type_new"}',
+  };
+
+  function bindClPreset() {
+    var $ta = $("#bt-f-cl-config");
+    var apply = function () {
+      var v = $("#bt-f-cl-preset").val();
+      $ta.toggle(v === "custom");
+    };
+    return apply;
+  }
+
+  function clConfigValue() {
+    var preset = $("#bt-f-cl-preset").val();
+    if (preset === "common") return "";
+    if (preset === "custom") return $("#bt-f-cl-config").val().trim();
+    return CL_PRESETS[preset] || "";
+  }
+
   function submitAdd() {
     var msg = $("#bt-add-msg").removeClass("bt-msg-ok bt-msg-err").text("");
     var codes = $("#bt-f-codes")
@@ -319,7 +421,7 @@
       .map(function (s) { return s.trim(); })
       .filter(function (s) { return s.length > 0; });
     var freqs = selectedFreqs();
-    var clConfigStr = $("#bt-f-cl-config").val().trim();
+    var clConfigStr = clConfigValue();
 
     // 前端校验
     if (!$("#bt-f-strategy").val()) return showAddErr("请选择策略");
@@ -358,6 +460,9 @@
         fee_rate: $("#bt-f-fee").val(),
         max_pos: $("#bt-f-maxpos").val(),
         buy_delay_mode: $("#bt-f-delay").val(),
+        stop_loss_pct: $("#bt-f-stop-loss").val(),
+        take_profit_pct: $("#bt-f-take-profit").val(),
+        max_hold_days: $("#bt-f-max-hold-days").val(),
         cl_config: clConfigStr,
       },
       function (d) {
@@ -411,6 +516,21 @@
     });
   }
 
+  // 指标卡 hover 说明（title 属性）
+  var CARD_HELP = {
+    "总收益率": "回测期间总收益（含手续费），= (期末资金 - 初始资金) / 初始资金",
+    "年化收益": "将总收益按回测自然日折算成一年期收益，便于不同时长任务比较",
+    "最大回撤": "资金曲线从峰值回落的最大幅度，衡量最糟糕的亏损深度",
+    "夏普比率": "每承担一份波动获得的超额回报，越高越好，通常 > 1 算不错",
+    "超额收益": "策略总收益 - 基准收益，> 0 表示跑赢基准指数",
+    "盈亏比": "所有盈利单利润之和 / 所有亏损单亏损之和，> 1 表示赚钱单金额大于亏钱单",
+    "平均持仓天数": "每笔已平仓持仓从开仓到平仓的自然日均值，衡量策略节奏",
+    "基准收益": "基准代码（默认市场指数）同区间收益率",
+    "总手续费": "回测期间全部订单产生的手续费合计",
+    "初始资金": "回测起始资金",
+    "期末资金": "回测结束时的资金余额",
+  };
+
   function renderCards(s) {
     if (!s) s = {};
     var cards = [
@@ -418,6 +538,9 @@
       { label: "年化收益", value: fmtPct(s.annual_return, true), cls: clsByProfit(s.annual_return) },
       { label: "最大回撤", value: fmtPct(s.max_ddpercent), cls: clsByProfit(s.max_ddpercent) },
       { label: "夏普比率", value: fmtNum(s.sharpe_ratio), cls: clsByProfit(s.sharpe_ratio) },
+      { label: "超额收益", value: fmtPct(s.excess_return, true), cls: clsByProfit(s.excess_return) },
+      { label: "盈亏比", value: fmtNum(s.profit_factor), cls: clsByProfit(Number(s.profit_factor) - 1) },
+      { label: "平均持仓天数", value: isNil(s.avg_hold_days) ? "--" : fmtNum(s.avg_hold_days, 1) + " 天", cls: "" },
       { label: "基准收益", value: fmtPct(s.base_return, true), cls: clsByProfit(s.base_return) },
       { label: "总手续费", value: fmtNum(s.total_fee), cls: "" },
       { label: "初始资金", value: fmtNum(s.init_balance, 0), cls: "" },
@@ -426,7 +549,8 @@
     var html = "";
     for (var i = 0; i < cards.length; i++) {
       html +=
-        '<div class="bt-stat-card"><div class="bt-stat-value ' +
+        '<div class="bt-stat-card" title="' + escapeHtml(CARD_HELP[cards[i].label] || "") +
+        '"><div class="bt-stat-value ' +
         cards[i].cls +
         '">' + cards[i].value +
         '</div><div class="bt-stat-label">' + cards[i].label + "</div></div>";
@@ -608,6 +732,9 @@
 
         form.on("select(btFStrategy)", function () { onStrategyChange(); });
         form.on("select(btFMarket)", function () { renderFreqOptions(); });
+        var applyClPreset = bindClPreset();
+        form.on("select(btFClPreset)", function () { applyClPreset(); });
+        applyClPreset();
 
         // Tab 点击事件（用 element 的 tab 事件同步轮询状态）
         layui.element.on("tab(btTaskTab)", function () {
@@ -618,6 +745,8 @@
 
     loadStrategys();
     renderFreqOptions();
+    bindCodesSuggest();
+    bindQuickDates();
     loadTasks();
     ensurePolling();
 

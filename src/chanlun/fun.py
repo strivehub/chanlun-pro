@@ -103,10 +103,20 @@ def str_to_datetime(_s, _format="%Y-%m-%d %H:%M:%S", tz=__tz):
     """
     字符串转datetime类型
     :param _s:
-    :param _format:
+    :param _format: 指定格式解析失败时，自动尝试常见格式（%Y-%m-%d 等）
     :return:
     """
-    return datetime.datetime.strptime(_s, _format).astimezone(tz)
+    try:
+        return datetime.datetime.strptime(_s, _format).astimezone(tz)
+    except ValueError:
+        for _fmt in ("%Y-%m-%d", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S"):
+            if _fmt == _format:
+                continue
+            try:
+                return datetime.datetime.strptime(_s, _fmt).astimezone(tz)
+            except ValueError:
+                continue
+        raise
 
 
 def datetime_to_str(_dt: datetime.datetime, _format="%Y-%m-%d %H:%M:%S"):
