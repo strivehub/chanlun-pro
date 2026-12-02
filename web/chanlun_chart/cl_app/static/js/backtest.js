@@ -330,6 +330,8 @@ const BacktestApp = {
       enabled_features: ["study_templates", "saveload_storage_customization"], time_frames: [],
       save_load_adapter: this.saveLoadAdapters.small,
       load_last_chart: true,
+      // K线涨红跌绿（A股习惯），配置集中在 chart_config.js
+      overrides: CHART_CONFIG.CHART_OVERRIDES,
       custom_indicators_getter: function (PineJS) {
         return Promise.resolve([
           TvIdxAMA.idx(PineJS), TvIdxATR.idx(PineJS), TvIdxCDBB.idx(PineJS),
@@ -353,6 +355,8 @@ const BacktestApp = {
       enabled_features: ["study_templates", "saveload_storage_customization"], time_frames: [],
       save_load_adapter: this.saveLoadAdapters.high,
       load_last_chart: true,
+      // K线涨红跌绿（A股习惯），配置集中在 chart_config.js
+      overrides: CHART_CONFIG.CHART_OVERRIDES,
       custom_indicators_getter: function (PineJS) {
         return Promise.resolve([
           TvIdxAMA.idx(PineJS), TvIdxATR.idx(PineJS), TvIdxCDBB.idx(PineJS),

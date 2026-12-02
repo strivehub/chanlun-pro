@@ -184,6 +184,8 @@ class ChartManager {
       // 布局 / 指标模板 / 画图模板 / 独立绘图全部经由 API 处理器存取
       save_load_adapter: this.save_load_adapter,
       load_last_chart: true,
+      // K线涨红跌绿（A股习惯），配置集中在 chart_config.js
+      overrides: CHART_CONFIG.CHART_OVERRIDES,
       custom_indicators_getter: this.getCustomIndicators,
     });
 

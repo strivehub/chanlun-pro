@@ -17,6 +17,20 @@ const CHART_CONFIG = {
     MMD_DOWN: "#1E90FF", // 卖点箭头与文字
     MMD_UNDONE: "#FF3B30", // 待确认信号（未定型线上的买卖点）
     AI_PRED: "#8E44AD", // AI 预测区带
+    UP: "#FF3232", // K线上涨色（红）
+    DOWN: "#00A843", // K线下跌色（绿），与成交量指标 chart_idx_vol.js 同色
+  },
+  // K线主图涨跌配色 overrides（涨红跌绿，A股习惯）
+  // 传入 TradingView.widget 的 overrides 参数；成交量指标颜色在 chart_idx_vol.js 中同色
+  CHART_OVERRIDES: {
+    "mainSeriesProperties.candleStyle.upColor": "#FF3232",
+    "mainSeriesProperties.candleStyle.borderUpColor": "#FF3232",
+    "mainSeriesProperties.candleStyle.wickUpColor": "#FF3232",
+    "mainSeriesProperties.candleStyle.downColor": "#00A843",
+    "mainSeriesProperties.candleStyle.borderDownColor": "#00A843",
+    "mainSeriesProperties.candleStyle.wickDownColor": "#00A843",
+    "mainSeriesProperties.barStyle.upColor": "#FF3232",
+    "mainSeriesProperties.barStyle.downColor": "#00A843",
   },
   LINE_STYLES: {
     SOLID: 0,
