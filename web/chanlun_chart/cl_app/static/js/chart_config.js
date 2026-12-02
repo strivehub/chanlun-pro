@@ -31,6 +31,9 @@ const CHART_CONFIG = {
     "mainSeriesProperties.candleStyle.wickDownColor": "#00A843",
     "mainSeriesProperties.barStyle.upColor": "#FF3232",
     "mainSeriesProperties.barStyle.downColor": "#00A843",
+    // 主图叠加的内置 Volume 指标配色（独立于 candleStyle，须单独覆盖）
+    "mainSeriesProperties.volumeStyle.upColor": "#FF3232",
+    "mainSeriesProperties.volumeStyle.downColor": "#00A843",
   },
   LINE_STYLES: {
     SOLID: 0,
