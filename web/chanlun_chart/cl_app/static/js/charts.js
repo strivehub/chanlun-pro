@@ -614,34 +614,6 @@ class ChartManager {
     return { symbolKey, barsResult, from };
   }
 
-  // 计算背驰气泡的绘制锚点（时间严格对齐信号K线，不做任何横向移动）：
-  // 1) 垂直放置：信号靠近K线高点 -> 气泡置于该K线上方；靠近低点 -> 置于下方（脱离K线实体，避免遮挡蜡烛）
-  // 2) 纵向错开：同一K线已有买卖点标注 -> 加大气泡纵向偏移（排在箭头标注外侧），
-  //    多个信息纵向排列，互不遮挡
-  // 3) 兜底：找不到对应K线（如跨周期边界）时，退回原始锚点
-  calcBcAnchor(bc, barsResult) {
-    const bars = barsResult?.bars || [];
-    // bars 中的 time 可能为毫秒（>1e12），而信号数据（bc/mmds）为秒，统一归一到秒再比较，
-    // 否则 findIndex 会恒命中第一根K线，导致气泡锚定到错误位置（不可见）
-    const norm = (t) => (t > 1e12 ? Math.floor(t / 1000) : t);
-    const bcTime = norm(bc.points.time);
-    const bar = bars.find((b) => norm(b.time) >= bcTime);
-    if (!bar) return bc.points;
-    const barTime = norm(bar.time);
-    const range = (bar.high || 0) - (bar.low || 0);
-    const unit =
-      range > 0 ? range : Math.max(Math.abs(bar.close || 1) * 0.01, 0.01);
-    const isHigh = bc.points.price >= (bar.high + bar.low) / 2;
-    const hasMmdSameBar = (barsResult.mmds || []).some(
-      (m) => norm(m.points?.time) === bcTime
-    );
-    const offset = unit * (hasMmdSameBar ? 2.8 : 0.8);
-    return {
-      time: barTime, // 严格对齐信号K线（秒）
-      price: isHigh ? bar.high + offset : bar.low - offset,
-    };
-  }
-
   // 初始化图表容器
   initChartContainer(symbolKey) {
     if (!this.obj_charts[symbolKey]) {
@@ -810,10 +782,7 @@ class ChartManager {
           chartContainer.bcs.push({
             time: bc.points.time,
             key,
-            id: ChartUtils.createBcShape(this.chart, {
-              ...bc,
-              points: this.calcBcAnchor(bc, barsResult),
-            }),
+            id: ChartUtils.createBcShape(this.chart, bc),
           });
         }
       });
