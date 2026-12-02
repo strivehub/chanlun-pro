@@ -120,7 +120,7 @@ const ChartUtils = {
         // balloon 绘图属性：backgroundColor=气泡背景，textColor=文字，transparency=背景透明度（高值在浅色主题下不可见）
         backgroundColor: bcColors.BG,
         textColor: bcColors.TEXT,
-        transparency: 15,
+        transparency: 35, // 透明底：15 基础上增加 20%，更透出下层K线
         fontsize: 12,
         ...options.overrides,
       },
@@ -635,6 +635,22 @@ class ChartManager {
 
     this.clear_draw_chanlun("last");
 
+    // 绘制背驰气泡（最先创建，保证层级：K线之上、其余标记之下——后创建的 shape 绘制在上层）
+    if (barsResult.bcs) {
+      barsResult.bcs.forEach((bc) => {
+        if (bc.points?.time >= from) {
+          const key = JSON.stringify(bc);
+          const existed = chartContainer.bcs.find((item) => item.key === key);
+          if (existed) return;
+          chartContainer.bcs.push({
+            time: bc.points.time,
+            key,
+            id: ChartUtils.createBcShape(this.chart, bc),
+          });
+        }
+      });
+    }
+
     // 绘制分型
     if (barsResult.fxs) {
       barsResult.fxs.forEach((fx) => {
@@ -767,22 +783,6 @@ class ChartManager {
               color: CHART_CONFIG.COLORS.ZSD_ZSS,
               linewidth: CHART_CONFIG.LINE_WIDTHS.ZSD_ZSS,
             }),
-          });
-        }
-      });
-    }
-
-    // 绘制背驰
-    if (barsResult.bcs) {
-      barsResult.bcs.forEach((bc) => {
-        if (bc.points?.time >= from) {
-          const key = JSON.stringify(bc);
-          const existed = chartContainer.bcs.find((item) => item.key === key);
-          if (existed) return;
-          chartContainer.bcs.push({
-            time: bc.points.time,
-            key,
-            id: ChartUtils.createBcShape(this.chart, bc),
           });
         }
       });

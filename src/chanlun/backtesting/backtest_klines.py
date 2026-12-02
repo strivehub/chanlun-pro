@@ -45,15 +45,23 @@ class BackTestKlines(MarketDatas):
         self.base_code = None
         self.frequencys = frequencys
         self.cl_config = cl_config
+
+        def parse_dt(_s):
+            # 兼容纯日期（如 Web 回测表单提交的 "2025-11-30"）与完整日期时间两种格式
+            for _fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+                try:
+                    return datetime.datetime.strptime(_s, _fmt).astimezone(self.tz)
+                except ValueError:
+                    continue
+            raise ValueError(
+                f"日期格式错误: {_s}，支持 %Y-%m-%d 或 %Y-%m-%d %H:%M:%S"
+            )
+
         if isinstance(start_date, str):
-            start_date = datetime.datetime.strptime(
-                start_date, "%Y-%m-%d %H:%M:%S"
-            ).astimezone(self.tz)
+            start_date = parse_dt(start_date)
         self.start_date = start_date
         if isinstance(end_date, str):
-            end_date = datetime.datetime.strptime(
-                end_date, "%Y-%m-%d %H:%M:%S"
-            ).astimezone(self.tz)
+            end_date = parse_dt(end_date)
         self.end_date = end_date
 
         self.now_date: datetime.datetime = start_date
