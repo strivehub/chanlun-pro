@@ -44,6 +44,23 @@ class ZiXuan:
         self.zx_names = [_zx["name"] for _zx in self.zixuan_list]
         return True
 
+    def rename_zx_group(self, zx_group_name, new_zx_group_name):
+        """
+        重命名自选分组（默认组不允许重命名，新名称不允许与现有组重名）
+        """
+        if zx_group_name in ["我的关注"]:
+            return False
+        if zx_group_name not in self.zx_names:
+            return False
+        if new_zx_group_name == zx_group_name:
+            return True
+        if new_zx_group_name in [_z["name"] for _z in self.zixuan_list]:
+            return False
+        db.zx_rename_group(self.market_type, zx_group_name, new_zx_group_name)
+        self.zixuan_list = self.get_zx_groups()
+        self.zx_names = [_zx["name"] for _zx in self.zixuan_list]
+        return True
+
     def query_all_zs_stocks(self):
         """
         查询自选分组下所有的代码信息

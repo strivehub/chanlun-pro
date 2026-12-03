@@ -59,14 +59,36 @@ class ChanlunOverlay {
     this.chart
       .onVisibleRangeChanged()
       .subscribe(null, () => this.reposition());
-    // pane 尺寸变化（窗口缩放/增删指标 pane）
-    this._iwin.addEventListener("resize", () => this._syncRootBounds());
+    // pane 尺寸变化（窗口缩放）
+    this._iwin.addEventListener("resize", () => {
+      this._syncRootBounds();
+      this.reposition();
+    });
+    // 监听主 pane 元素尺寸变化：增删指标 pane 时主 pane 高度变化而
+    // window/body 尺寸不变，只有 pane 级 ResizeObserver 能捕获；
+    // pane 元素可能因布局变化重建，回调内懒重查并重新观察
     if (typeof ResizeObserver !== "undefined" && this._doc.body) {
       this._ro = new ResizeObserver(() => {
+        const prevPane = this._paneEl;
+        this._ensureRoot(false);
+        if (this._paneEl !== prevPane && this._paneEl) {
+          this._ro.disconnect();
+          this._ro.observe(this._paneEl);
+        }
         this._syncRootBounds();
         this.reposition();
       });
-      this._ro.observe(this._doc.body);
+      this._roTarget = null;
+      const startObserve = () => {
+        const pane = this._doc.querySelector(".chart-markup-table.pane");
+        if (pane && pane !== this._roTarget) {
+          this._ro.disconnect();
+          this._ro.observe(pane);
+          this._roTarget = pane;
+        }
+        if (!this._roTarget) setTimeout(startObserve, 500);
+      };
+      startObserve();
     }
   }
 
@@ -101,7 +123,13 @@ class ChanlunOverlay {
     const panes = this._doc.querySelectorAll(".chart-markup-table.pane");
     const paneEl = panes.length > 0 ? panes[0] : null; // 第一个 pane 即主图（主序列）
     if (!paneEl) return false;
-    if (force || !this._paneEl || !this._doc.contains(this._root)) {
+    // pane 重建后旧元素脱离文档（body 尺寸不变，仅靠 root 脱离检测不够）
+    if (
+      force ||
+      !this._paneEl ||
+      !this._doc.contains(this._root) ||
+      !this._doc.contains(this._paneEl)
+    ) {
       this._paneEl = paneEl;
       if (!this._root) {
         this._root = this._doc.createElement("div");
@@ -166,6 +194,33 @@ class ChanlunOverlay {
     bcs.forEach((bc) => this._addBc(bc, bcColors));
     mmds.forEach((mmd) => this._addMmd(mmd));
     this.reposition();
+    this._watchStart();
+  }
+
+  // 轮询守卫：价格刻度拖动/自动缩放切换等改变 priceToCoordinate 结果，
+  // 但 TV 无对应公开事件、时间轴/窗口/pane 事件均不触发（实测 reposition 0 调用）。
+  // 有元素时每 250ms 检测首个锚点坐标，变化才全量重定位（空闲仅 2 次纯计算）
+  _watchStart() {
+    if (this._watchTimer) return;
+    this._lastWatch = null;
+    this._watchTimer = setInterval(() => {
+      if (!this._root || this.items.length === 0) {
+        clearInterval(this._watchTimer);
+        this._watchTimer = null;
+        return;
+      }
+      const api = this._apiFns();
+      if (!api) return;
+      const it = this.items[0];
+      const ax = api.x(it.time);
+      const ay = api.y(it.price);
+      if (ax == null || ay == null) return;
+      const last = this._lastWatch;
+      if (last && Math.abs(ax - last.ax) < 0.5 && Math.abs(ay - last.ay) < 0.5)
+        return;
+      this._lastWatch = { ax, ay };
+      this.reposition();
+    }, 250);
   }
 
   // 移除全部 DOM 项（根容器保留复用）

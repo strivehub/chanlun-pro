@@ -92,10 +92,48 @@ var ZiXuan = (function () {
     },
     render_zixuan_stocks: function () {
       // 自选列表渲染与操作
-      layui.use(["table", "dropdown", "util"], function () {
+      layui.use(["table", "dropdown", "util", "layer"], function () {
         var laytpl = layui.laytpl;
         let table = layui.table;
         let dropdown = layui.dropdown;
+        var layer = layui.layer;
+        // 行 hover 显示的"✕"删除入口（右键菜单的显性化补充，委托绑定避免表格重渲染失效）
+        $(document)
+          .off("click", ".zx-row-del")
+          .on("click", ".zx-row-del", function () {
+            var $btn = $(this);
+            var code = $btn.data("code");
+            var sname = $btn.data("name") || code;
+            layer.confirm(
+              '将 "' + sname + '" 从当前分组移除吗？',
+              { icon: 3, title: "移除自选" },
+              function (index) {
+                layer.close(index);
+                $.ajax({
+                  type: "POST",
+                  url: "/set_stock_zixuan",
+                  data: {
+                    opt: "DEL",
+                    market: Utils.get_market(),
+                    group_name: ZiXuan.zx_group,
+                    code: code,
+                    color: "",
+                    direction: "",
+                  },
+                  dataType: "json",
+                  success: function (res) {
+                    if (res["ok"]) {
+                      layer.msg("已移除");
+                      ZiXuan.render_zixuan_stocks();
+                      ZiXuan.stocks_update_rate();
+                    } else {
+                      layer.msg("移除失败");
+                    }
+                  },
+                });
+              }
+            );
+          });
         var code_show_tpl = laytpl(
           "<div style='color:{{= d.color }}' class='layui-font-14'>{{= d.name }}</div><div class='layui-font-12 layui-font-gray'>{{= d.code }}</div>"
         );
@@ -109,10 +147,14 @@ var ZiXuan = (function () {
           url:
             "/get_zixuan_stocks/" + Utils.get_market() + "/" + ZiXuan.zx_group,
           page: false,
-          className: "layui-font-12",
+          className: "layui-font-12 zx-stocks-table",
           size: "sm",
           lineStyle: "height: 52px;",
           loading: true,
+          // 空分组给出引导文案（layui 默认"暂无数据"语义歧义：像加载失败）
+          text: {
+            none: '该分组暂无自选股<br><span class="layui-font-12 layui-font-gray">搜索代码后点击右侧 ＋ 添加</span>',
+          },
           cols: [
             [
               {
@@ -120,11 +162,18 @@ var ZiXuan = (function () {
                 title: "标的",
                 sort: false,
                 templet: function (d) {
-                  return code_show_tpl.render({
-                    color: d.color,
-                    name: d.name,
-                    code: d.code,
-                  });
+                  return (
+                    code_show_tpl.render({
+                      color: d.color,
+                      name: d.name,
+                      code: d.code,
+                    }) +
+                    '<span class="zx-row-del" data-code="' +
+                    d.code +
+                    '" data-name="' +
+                    d.name +
+                    '" title="从当前分组移除">✕</span>'
+                  );
                 },
               },
               {
@@ -359,27 +408,8 @@ var ZiXuan = (function () {
         var dropdown = layui.dropdown;
         var form = layui.form;
 
-        // 获取自选组
-        $.ajax({
-          type: "GET",
-          url: "/get_zixuan_groups/" + Utils.get_market(),
-          dataType: "json",
-          success: function (res) {
-            let zixuan_groups = $("#zixuan_groups");
-            $(zixuan_groups).html();
-            layui.each(res, function (i, r) {
-              $(zixuan_groups).append(
-                "<option value='" + r.name + "'>" + r.name + "</option>"
-              );
-            });
-            layui.form.render($(zixuan_groups));
-            $(zixuan_groups)
-              .siblings("div.layui-form-select")
-              .find("dl")
-              .find("dd")[0]
-              .click();
-          },
-        });
+        // 获取自选组（首次进入页面：加载后默认选中第一组）
+        ZiXuan.refresh_groups(true);
 
         dropdown.render({
           elem: "#add_zixuan",
@@ -448,6 +478,21 @@ var ZiXuan = (function () {
             // hover: '#e54d42',
           },
           delay: 1000,
+          // 搜索结果项右侧渲染"＋"按钮：点击弹出"加入自选组"浮层（不影响点选项本身切换图表）
+          // 注意：xm-select 的 template 回调会丢弃自定义字段（desc 拿不到），
+          // 名称从 item.name（格式 "SH.600519:贵州茅台"）解析
+          template: function (item) {
+            var parts = (item.name || "").split(":");
+            var sname = parts.length > 1 ? parts.slice(1).join(":") : "";
+            return (
+              item.name +
+              ' <span class="zx-search-add" data-code="' +
+              item.value +
+              '" data-name="' +
+              sname +
+              '" title="加入自选组">＋</span>'
+            );
+          },
           remoteMethod: function (val, cb, show) {
             if (val) {
               $.ajax({
@@ -464,6 +509,7 @@ var ZiXuan = (function () {
                     lst.push({
                       name: r["symbol"] + ":" + r["description"],
                       value: r["symbol"],
+                      desc: r["description"],
                     });
                   });
                   cb(lst);
@@ -496,7 +542,422 @@ var ZiXuan = (function () {
           },
           data: [],
         });
+
+        // 捕获阶段拦截 xm-select 下拉里"＋"按钮的点击：
+        // xm-select 自身的选项选中处理器在下拉 DOM（更近层级、冒泡先执行），
+        // 必须在捕获阶段拦截，才能避免触发选项选中（切换图表）行为
+        document.addEventListener(
+          "click",
+          function (e) {
+            var btn = e.target.closest
+              ? e.target.closest(".zx-search-add")
+              : null;
+            if (btn) {
+              e.stopPropagation();
+              e.preventDefault();
+              ZiXuan.show_add_selector(
+                btn.getAttribute("data-code"),
+                btn.getAttribute("data-name")
+              );
+            }
+          },
+          true
+        );
+
+        // 分组管理入口（组下拉旁 ⚙ 按钮）
+        $("#zx_manage").click(function () {
+          ZiXuan.show_groups_manager();
+        });
       });
+    },
+
+    // 刷新组下拉（可重复调用：管理操作后联动，避免 option 重复追加）
+    refresh_groups: function (first_load) {
+      $.ajax({
+        type: "GET",
+        url: "/get_zixuan_groups/" + Utils.get_market(),
+        dataType: "json",
+        success: function (res) {
+          let zixuan_groups = $("#zixuan_groups");
+          $(zixuan_groups).empty();
+          layui.each(res, function (i, r) {
+            $(zixuan_groups).append(
+              "<option value='" + r.name + "'>" + r.name + "</option>"
+            );
+          });
+          layui.form.render($(zixuan_groups));
+          if (first_load) {
+            // 首次加载：模拟点击第一个选项，触发默认选中逻辑
+            $(zixuan_groups)
+              .siblings("div.layui-form-select")
+              .find("dl")
+              .find("dd")[0]
+              .click();
+          } else if (ZiXuan.zx_group) {
+            // 联动刷新：保持当前选中组（被删除则回落到第一组，不触发选中变化事件，由调用方自行刷新列表）
+            $(zixuan_groups).val(ZiXuan.zx_group);
+            layui.form.render($(zixuan_groups));
+          }
+        },
+      });
+    },
+
+    // "加入自选组"浮层：勾选分组（含新建分组）→ 保存
+    show_add_selector: function (code, name) {
+      var market = Utils.get_market();
+      $.ajax({
+        type: "GET",
+        url: "/get_stock_zixuan/" + market + "/" + code.replace("/", "__"),
+        dataType: "json",
+        success: function (groups) {
+          var rows = "";
+          layui.each(groups, function (i, g) {
+            rows +=
+              '<div style="padding:4px 0;">' +
+              '<input type="checkbox" class="zx-add-g" data-group="' +
+              g.zx_name +
+              '"' +
+              (g.exists === 1 ? " checked" : "") +
+              "> " +
+              g.zx_name +
+              "</div>";
+          });
+          var html =
+            '<div style="padding:12px 16px;">' +
+            '<div style="margin-bottom:10px;">将 <b style="color:#16baaa;">' +
+            (name || "") +
+            " " +
+            code +
+            "</b> 加入自选组：</div>" +
+            '<div style="max-height:220px;overflow:auto;">' +
+            rows +
+            "</div>" +
+            '<input type="text" id="zx_add_new_group" class="layui-input" placeholder="新建分组并加入（可选）" style="margin-top:10px;">' +
+            '<div style="margin-top:12px;text-align:right;">' +
+            '<button class="layui-btn layui-btn-sm" id="zx_add_save">保存</button>' +
+            "</div></div>";
+          layer.open({
+            type: 1,
+            title: "加入自选",
+            content: html,
+            shade: 0.2,
+            area: ["340px", "auto"],
+            success: function () {
+              $("#zx_add_save").click(function () {
+                var checked = [];
+                $(".zx-add-g:checked").each(function () {
+                  checked.push($(this).data("group"));
+                });
+                var newGroup = $("#zx_add_new_group").val().trim();
+                var ops = [];
+                // 记录本次新增到的分组名，保存后反馈给用户（避免只提示"已保存"不知道加了哪些组）
+                var addedGroups = [];
+                layui.each(groups, function (i, g) {
+                  var inChecked = checked.indexOf(g.zx_name) >= 0;
+                  if (g.exists === 1 && !inChecked)
+                    ops.push({ opt: "DEL", group: g.zx_name });
+                  if (g.exists === 0 && inChecked)
+                    ops.push({ opt: "ADD", group: g.zx_name });
+                });
+                var doOps = function () {
+                  var cnt = ops.length;
+                  var done = 0;
+                  var fail = 0;
+                  var finish = function () {
+                    layer.closeAll("page");
+                    if (fail > 0) {
+                      layer.msg("部分分组操作失败");
+                    } else if (addedGroups.length > 0) {
+                      layer.msg("已加入：" + addedGroups.join("、"));
+                    } else if (ops.length > 0) {
+                      layer.msg("已更新自选");
+                    } else {
+                      layer.msg("未做变更");
+                    }
+                    if (newGroup) ZiXuan.refresh_groups(false);
+                    ZiXuan.render_zixuan_stocks();
+                  };
+                  if (cnt === 0) {
+                    finish();
+                    return;
+                  }
+                  layui.each(ops, function (i, op) {
+                    $.ajax({
+                      type: "POST",
+                      url: "/set_stock_zixuan",
+                      data: {
+                        opt: op.opt,
+                        market: market,
+                        group_name: op.group,
+                        code: code,
+                        color: "",
+                        direction: "",
+                      },
+                      dataType: "json",
+                      success: function (res) {
+                        if (!res["ok"]) {
+                          fail++;
+                        } else if (op.opt === "ADD") {
+                          addedGroups.push(op.group);
+                        }
+                        done++;
+                        if (done === cnt) finish();
+                      },
+                      error: function () {
+                        fail++;
+                        done++;
+                        if (done === cnt) finish();
+                      },
+                    });
+                  });
+                };
+                if (newGroup) {
+                  $.ajax({
+                    type: "POST",
+                    url: "/opt_zixuan_group/" + market,
+                    data: { opt: "ADD", zx_group: newGroup },
+                    dataType: "json",
+                    success: function (res) {
+                      if (res["ok"]) {
+                        ops.push({ opt: "ADD", group: newGroup });
+                      } else {
+                        layer.msg('新建分组 "' + newGroup + '" 失败（可能已存在）');
+                      }
+                      doOps();
+                    },
+                    error: function () {
+                      doOps();
+                    },
+                  });
+                } else {
+                  doOps();
+                }
+              });
+            },
+          });
+        },
+      });
+    },
+
+    // 分组管理弹窗：新建 / 改名 / 清空 / 删除 + 导入导出（主页内完成，无需跳页）
+    show_groups_manager: function () {
+      var market = Utils.get_market();
+      var layerIndex = null;
+      var renderPanel = function () {
+        $.ajax({
+          type: "GET",
+          url: "/get_zixuan_groups/" + market,
+          dataType: "json",
+          success: function (groups) {
+            var rows = "";
+            layui.each(groups, function (i, g) {
+              var isDefault = g.name === "我的关注";
+              rows +=
+                "<tr><td style='padding:5px 8px;'>" +
+                g.name +
+                "</td><td style='padding:5px 8px;text-align:right;white-space:nowrap;'>" +
+                (isDefault
+                  ? ""
+                  : "<button class='layui-btn layui-btn-xs' data-act='rename' data-group='" +
+                    g.name +
+                    "'>改名</button> ") +
+                "<button class='layui-btn layui-btn-xs layui-btn-warm' data-act='clear' data-group='" +
+                g.name +
+                "'>清空</button> " +
+                (isDefault
+                  ? ""
+                  : "<button class='layui-btn layui-btn-xs layui-btn-danger' data-act='del' data-group='" +
+                    g.name +
+                    "'>删除</button>") +
+                "</td></tr>";
+            });
+            var ioGroups = "";
+            layui.each(groups, function (i, g) {
+              ioGroups += "<option value='" + g.name + "'>" + g.name + "</option>";
+            });
+            var html =
+              '<div style="padding:12px 16px;min-width:360px;">' +
+              '<div style="display:flex;margin-bottom:10px;">' +
+              '<input id="zx_mgr_new" class="layui-input" placeholder="新分组名称" style="flex:1;margin-right:8px;">' +
+              '<button class="layui-btn layui-btn-sm" id="zx_mgr_add">新建分组</button></div>' +
+              "<table class='layui-table' style='margin:0;'><thead><tr><th>分组</th><th style='text-align:right;'>操作</th></tr></thead><tbody>" +
+              rows +
+              "</tbody></table>" +
+              '<hr class="layui-border-black">' +
+              '<div style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;">' +
+              "<span>导入/导出：</span>" +
+              "<select id='zx_mgr_io_group' style='flex:1;'>" +
+              ioGroups +
+              "</select>" +
+              '<button class="layui-btn layui-btn-sm" id="zx_mgr_import"><i class="layui-icon layui-icon-upload"></i> 导入</button>' +
+              '<button class="layui-btn layui-btn-sm" id="zx_mgr_export">导出</button>' +
+              "</div></div>";
+            if (layerIndex === null) {
+              layerIndex = layer.open({
+                type: 1,
+                title: "分组管理",
+                content: html,
+                shade: 0.2,
+                area: ["420px", "auto"],
+                success: function () {
+                  setTimeout(bindEvents, 0);
+                },
+                end: function () {
+                  layerIndex = null;
+                },
+              });
+            } else {
+              // 已打开则仅更新内容
+              var $body = $("#layui-layer" + layerIndex).find(".layui-layer-content");
+              $body.html(html);
+              bindEvents();
+            }
+          },
+        });
+      };
+      var afterOpt = function () {
+        renderPanel();
+        ZiXuan.refresh_groups(false);
+        ZiXuan.render_zixuan_stocks();
+        ZiXuan.render_zixuan_opts();
+      };
+      var bindEvents = function () {
+        $("#zx_mgr_add")
+          .off("click")
+          .click(function () {
+            var gname = $("#zx_mgr_new").val().trim();
+            if (!gname) {
+              layer.msg("请输入分组名称");
+              return;
+            }
+            $.ajax({
+              type: "POST",
+              url: "/opt_zixuan_group/" + market,
+              data: { opt: "ADD", zx_group: gname },
+              dataType: "json",
+              success: function (res) {
+                if (res["ok"]) {
+                  layer.msg("分组已创建");
+                  afterOpt();
+                } else {
+                  layer.msg("创建失败（分组可能已存在）");
+                }
+              },
+            });
+          });
+        $("#layui-layer" + layerIndex)
+          .off("click", "button[data-act]")
+          .on("click", "button[data-act]", function () {
+            var act = $(this).data("act");
+            var gname = $(this).data("group");
+            if (act === "rename") {
+              layer.prompt(
+                { title: "将分组改名为：", value: gname },
+                function (value, index) {
+                  layer.close(index);
+                  $.ajax({
+                    type: "POST",
+                    url: "/opt_zixuan_group/" + market,
+                    data: {
+                      opt: "RENAME",
+                      zx_group: gname,
+                      new_group: value.trim(),
+                    },
+                    dataType: "json",
+                    success: function (res) {
+                      if (res["ok"]) {
+                        layer.msg("已改名（相关警报任务同步更新）");
+                        if (ZiXuan.zx_group === gname) ZiXuan.zx_group = value.trim();
+                        afterOpt();
+                      } else {
+                        layer.msg("改名失败（名称已存在或不允许）");
+                      }
+                    },
+                  });
+                }
+              );
+            } else if (act === "clear") {
+              layer.confirm(
+                '确认清空分组 "' + gname + '" 中的所有股票吗？',
+                { icon: 3, title: "警告" },
+                function (index) {
+                  layer.close(index);
+                  $.ajax({
+                    type: "POST",
+                    url: "/opt_zixuan_group/" + market,
+                    data: { opt: "CLEAR", zx_group: gname },
+                    dataType: "json",
+                    success: function (res) {
+                      if (res["ok"]) {
+                        layer.msg("已清空");
+                        afterOpt();
+                      } else {
+                        layer.msg("清空失败");
+                      }
+                    },
+                  });
+                }
+              );
+            } else if (act === "del") {
+              layer.confirm(
+                '确认删除分组 "' + gname + '" 吗？组内股票将一并删除。',
+                { icon: 3, title: "警告" },
+                function (index) {
+                  layer.close(index);
+                  $.ajax({
+                    type: "POST",
+                    url: "/opt_zixuan_group/" + market,
+                    data: { opt: "DEL", zx_group: gname },
+                    dataType: "json",
+                    success: function (res) {
+                      if (res["ok"]) {
+                        layer.msg("分组已删除");
+                        if (ZiXuan.zx_group === gname) ZiXuan.zx_group = "我的关注";
+                        afterOpt();
+                      } else {
+                        layer.msg("删除失败");
+                      }
+                    },
+                  });
+                }
+              );
+            }
+          });
+        $("#zx_mgr_export")
+          .off("click")
+          .click(function () {
+            var gname = $("#zx_mgr_io_group").val();
+            window.open(
+              "/zixuan_opt_export?market=" + market + "&zx_group=" + gname
+            );
+          });
+        // 导入（layui upload 每次重新渲染，避免重复绑定）
+        layui.use(["upload"], function () {
+          var upload = layui.upload;
+          upload.render({
+            elem: "#zx_mgr_import",
+            url: "/zixuan_opt_import",
+            field: "file",
+            accept: "file",
+            exts: "txt|csv",
+            data: {
+              market: market,
+              zx_group: function () {
+                return $("#zx_mgr_io_group").val();
+              },
+            },
+            done: function (res) {
+              if (res.ok) {
+                layer.msg(res.msg);
+                afterOpt();
+              } else {
+                layer.msg("导入失败");
+              }
+            },
+          });
+        });
+      };
+      renderPanel();
     },
   };
 })();

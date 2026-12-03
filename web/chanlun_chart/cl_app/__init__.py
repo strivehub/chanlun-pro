@@ -1037,6 +1037,10 @@ def create_app(test_config=None):
             return {"ok": zx.del_zx_group(zx_group)}
         elif opt == "CLEAR":
             return {"ok": zx.clear_zx_stocks(zx_group)}
+        elif opt == "RENAME":
+            # 重命名分组（同步更新组内股票与引用该组的警报任务配置）
+            new_group = request.form["new_group"]
+            return {"ok": zx.rename_zx_group(zx_group, new_group)}
         else:
             return {"ok": zx.add_zx_group(zx_group)}
 

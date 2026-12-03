@@ -164,7 +164,14 @@ SZ.000002,万科A</pre>
                         dataType: "json",
                         success: function (res) {
                             if (res["ok"]) {
-                                layer.msg("自选组操作成功，需要刷新页面进行更新");
+                                layer.msg("自选组操作成功");
+                                // 联动刷新主页面的组下拉与自选列表（iframe 弹层场景下 parent 即主页面）
+                                try {
+                                    if (parent && parent.ZiXuan) {
+                                        parent.ZiXuan.refresh_groups(false);
+                                        parent.ZiXuan.render_zixuan_stocks();
+                                    }
+                                } catch (e) { /* 跨域或独立打开时忽略 */ }
                             } else {
                                 layer.msg("自选组操作失败");
                             }

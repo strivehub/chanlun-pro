@@ -44,6 +44,65 @@
   background-color: #ffffff;
 }
 
+/* 搜索结果项右侧"＋"加入自选按钮（P0-2：裸字符不可识别，圆形边框化） */
+.zx-search-add {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  line-height: 16px;
+  margin-left: 6px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: bold;
+  color: #16baaa;
+  background: #ffffff;
+  border: 1px solid #16baaa;
+  border-radius: 50%;
+  cursor: pointer;
+  vertical-align: middle;
+  box-sizing: content-box;
+  transition: all 0.15s ease;
+}
+
+.zx-search-add:hover {
+  color: #ffffff;
+  background: #16baaa;
+}
+
+/* 自选列表行 hover 显示的"✕"移除入口（P1-2：右键"删除"的显性化）
+   绝对定位不占行布局，默认隐藏，hover 该行时浮现
+   作用域：render_zixuan_stocks 的 table.render 配置了 className "zx-stocks-table" */
+.zx-stocks-table .laytable-cell {
+  position: relative;
+}
+
+.zx-row-del {
+  display: none;
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  line-height: 16px;
+  text-align: center;
+  font-size: 12px;
+  color: #9f9f9f;
+  background: #ffffff;
+  border-radius: 2px;
+  cursor: pointer;
+  z-index: 5;
+}
+
+.zx-stocks-table tr:hover .zx-row-del {
+  display: block;
+}
+
+.zx-row-del:hover {
+  color: #ff5722;
+  background: #fff2f0;
+}
+
 .ai-analyse-div table, tr, td, th {
   border: #5f5f5f 1px solid;
 }

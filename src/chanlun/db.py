@@ -891,6 +891,27 @@ class DB:
 
         return True
 
+    def zx_rename_group(self, market: str, zx_group: str, new_group: str) -> bool:
+        """
+        重命名自选分组：同步更新分组表、自选表、以及引用该组名的警报任务配置
+        """
+        with self.Session() as session:
+            session.query(TableByZxGroup).filter(
+                TableByZxGroup.market == market,
+                TableByZxGroup.zx_group == zx_group,
+            ).update({TableByZxGroup.zx_group: new_group})
+            session.query(TableByZixuan).filter(
+                TableByZixuan.market == market,
+                TableByZixuan.zx_group == zx_group,
+            ).update({TableByZixuan.zx_group: new_group})
+            session.query(TableByAlertTask).filter(
+                TableByAlertTask.market == market,
+                TableByAlertTask.zx_group == zx_group,
+            ).update({TableByAlertTask.zx_group: new_group})
+            session.commit()
+
+        return True
+
     def zx_get_group_stocks(self, market: str, zx_group: str) -> list[TableByZixuan]:
         """
         获取自选组下的股票列表

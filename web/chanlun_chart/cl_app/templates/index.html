@@ -11,7 +11,7 @@
       href="{{ url_for('static', filename='css/layui.css') }}" />
     <link
       rel="stylesheet"
-      href="{{ url_for('static', filename='css/app.css') }}" />
+      href="{{ url_for('static', filename='css/app.css') }}?version=1.0.1" />
     <link
       rel="stylesheet"
       href="{{ url_for('static', filename='css/ths_special.css') }}?version=1.0.15" />
@@ -148,6 +148,17 @@
                           id="refresh_zixuan"
                           class="layui-btn layui-btn-primary layui-border-red layui-btn-sm">
                           <i class="layui-icon layui-icon-refresh"></i>
+                        </button>
+                      </div>
+                      <div
+                        class="layui-form-mid"
+                        style="padding: 4px 0 !important; float: left">
+                        <button
+                          type="button"
+                          id="zx_manage"
+                          title="分组管理"
+                          class="layui-btn layui-btn-primary layui-border-red layui-btn-sm">
+                          <i class="layui-icon layui-icon-set"></i>
                         </button>
                       </div>
                     </div>
@@ -389,10 +400,10 @@
   <script src="{{ url_for('static', filename='js/tradingview/storage_api.js') }}"></script>
   <script src="{{ url_for('static', filename='js/tradingview/save_load_adapter.js') }}"></script>
   <script src="{{ url_for('static', filename='js/chart_config.js') }}?version=1.0.5"></script>
-  <script src="{{ url_for('static', filename='js/chanlun_overlay.js') }}?version=1.0.3"></script>
+  <script src="{{ url_for('static', filename='js/chanlun_overlay.js') }}?version=1.0.5"></script>
   <script src="{{ url_for('static', filename='js/charts.js') }}?version=1.0.7"></script>
   <script src="{{ url_for('static', filename='js/ai_prediction.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/zixuan.js') }}?version=1.0.15"></script>
+  <script src="{{ url_for('static', filename='js/zixuan.js') }}?version=1.0.17"></script>
   <script src="{{ url_for('static', filename='js/alert.js') }}"></script>
   <script src="{{ url_for('static', filename='js/ai.js') }}"></script>
   <script src="{{ url_for('static', filename='js/bkgn.js') }}"></script>
@@ -526,15 +537,9 @@
                 shadeClose: true,
               });
             } else if (item.title === "自选组管理") {
-              layer.open({
-                type: 2,
-                title: "自选组管理",
-                area: ["800px", "50vh"],
-                content: "/zixuan_group/" + Utils.get_market(),
-                anim: 1,
-                fixed: true, // 不固定
-                shadeClose: true,
-              });
+              // 菜单入口与右侧面板 ⚙ 按钮统一，打开新的分组管理弹窗
+              // （旧的 /zixuan_group 表单页仍可通过 URL 直接访问，保留兼容）
+              ZiXuan.show_groups_manager();
             } else if (item.title === "监控列表") {
               layer.open({
                 type: 1,

@@ -35,8 +35,17 @@ try:
 except Exception:
     pass
 
+# 启动即打印：必须在 chanlun/tornado/cl_app 等耗时 import 之前输出，
+# 否则模块 import 需数秒，期间控制台静默会被误判为没启动
+if __name__ == "__main__":
+    import time as _time
+
+    print(
+        f"[{_time.strftime('%Y-%m-%d %H:%M:%S')}] "
+        "缠论 Web 服务正在启动中，请稍候（初始化约需几十秒）..."
+    )
+
 import traceback
-import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 
 from tornado.httpserver import HTTPServer
@@ -106,6 +115,15 @@ def _print_startup_info(host: str, port: int):
 
 
 if __name__ == "__main__":
+    # 启动行同步写入日志文件（控制台 print 已在文件顶部耗时 import 之前完成）
+    try:
+        import time as _time
+
+        _boot_line = f"[{_time.strftime('%Y-%m-%d %H:%M:%S')}] 缠论 Web 服务正在启动中，请稍候（初始化约需几十秒）..."
+        fun.get_logger("web_requests.log").info("[startup] " + _boot_line)
+    except Exception:  # noqa: BLE001
+        pass
+
     try:
         app = create_app()
 
@@ -115,10 +133,6 @@ if __name__ == "__main__":
         s.start(1)
         _print_startup_info(config.WEB_HOST, 9900)
 
-        if len(sys.argv) >= 2 and sys.argv[1] == "nobrowser":
-            pass
-        else:
-            webbrowser.open("http://127.0.0.1:9900")
         IOLoop.instance().start()
 
     except Exception as e:
