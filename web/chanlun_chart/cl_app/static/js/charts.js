@@ -349,11 +349,6 @@ class ChartManager {
       this.chart.subscribeCrosshairMove((param) =>
         this.handleCrosshairMove(param)
       );
-
-      // DOM 自绘覆盖层：背驰椭圆气泡（可拖动/连接线）+ 待确认"?"号（发光呼吸）
-      // TV 内置图形不支持这些交互，见 chanlun_overlay.js
-      this.clOverlay = new ChanlunOverlay(this);
-      this.clOverlay.attach();
     });
   }
 
@@ -845,6 +840,11 @@ class ChartManager {
     }
 
     // DOM 覆盖层渲染（背驰气泡 + 待确认"?"号），全量重建后立即重定位
+    // 覆盖层懒创建：draw_chanlun 时 chart 必然已 ready，避免依赖 chartReady 回调时序
+    if (!this.clOverlay && typeof ChanlunOverlay !== "undefined") {
+      this.clOverlay = new ChanlunOverlay(this);
+      this.clOverlay.attach();
+    }
     if (this.clOverlay) {
       this.clOverlay.render(overlayBcs, overlayMmds);
     }
