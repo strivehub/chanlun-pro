@@ -349,6 +349,11 @@ class ChartManager {
       this.chart.subscribeCrosshairMove((param) =>
         this.handleCrosshairMove(param)
       );
+
+      // DOM 自绘覆盖层：背驰椭圆气泡（可拖动/连接线）+ 待确认"?"号（发光呼吸）
+      // TV 内置图形不支持这些交互，见 chanlun_overlay.js
+      this.clOverlay = new ChanlunOverlay(this);
+      this.clOverlay.attach();
     });
   }
 
@@ -536,6 +541,10 @@ class ChartManager {
   clear_draw_chanlun(clear_type) {
     // 如果  clear_type == 'last' ，则先按 zs_type 聚合，再各自按 time 从低到高排序，删除每组 time 值最大的对象
     console.log("清除已绘制的图表 : " + clear_type);
+    // DOM 覆盖层（背驰气泡/待确认?号）同步清空；"last" 保留拖动偏移，全量清除时重置
+    if (this.clOverlay) {
+      this.clOverlay.clearAll(clear_type);
+    }
     // 获取元素的 zs_type（只有中枢对象带该字段，其他图形返回空字符串）
     const getZsType = (item) => {
       try {
@@ -563,8 +572,13 @@ class ChartManager {
           // 每组分别删除 time 值最大的对象
           const removedItems = new Set();
           Object.values(groups).forEach((groupItems) => {
-            const maxTime = Math.max(...groupItems.map((item) => item.time));
-            groupItems.forEach((item) => {
+            // DOM 覆盖层项无 shape id，不参与实体删除（由 clOverlay 负责）
+            const shapeItems = groupItems.filter((item) => !item.overlay);
+            if (shapeItems.length == 0) {
+              return;
+            }
+            const maxTime = Math.max(...shapeItems.map((item) => item.time));
+            shapeItems.forEach((item) => {
               if (item.time == maxTime) {
                 item.id.then((_id) => this.chart.removeEntity(_id));
                 console.log("remove ", symbolKey, chartType, item);
@@ -582,6 +596,7 @@ class ChartManager {
         CHART_CONFIG.CHART_TYPES.forEach((chartType) => {
           const chartItems = symbolData[chartType] || [];
           chartItems.forEach((item) => {
+            if (item.overlay) return; // DOM 覆盖层项无 shape id
             try {
               item.id.then((_id) => this.chart.removeEntity(_id));
               console.log("remove ", chartType, item);
@@ -637,17 +652,17 @@ class ChartManager {
 
     this.clear_draw_chanlun("last");
 
-    // 绘制背驰气泡（最先创建，保证层级：K线之上、其余标记之下——后创建的 shape 绘制在上层）
+    // 绘制背驰气泡：DOM 覆盖层渲染（可拖动、锚点固定、连接线随拖动拉伸），
+    // 层级：K线之上、其余标记之下；不再使用 TV balloon shape
+    const overlayBcs = [];
     if (barsResult.bcs) {
       barsResult.bcs.forEach((bc) => {
         if (bc.points?.time >= from) {
-          const key = JSON.stringify(bc);
-          const existed = chartContainer.bcs.find((item) => item.key === key);
-          if (existed) return;
-          chartContainer.bcs.push({
+          overlayBcs.push({
+            key: JSON.stringify(bc),
             time: bc.points.time,
-            key,
-            id: ChartUtils.createBcShape(this.chart, bc),
+            price: bc.points.price,
+            text: bc.text,
           });
         }
       });
@@ -791,20 +806,47 @@ class ChartManager {
     }
 
     // 绘制买卖点
+    // 待确认（未定型线）"?"号改走 DOM 覆盖层（底色方框+问号发光呼吸），
+    // 已确认买卖点仍用 TV arrow shape；overlay 项仍登记进 mmds 供悬浮提示
+    const overlayMmds = [];
     if (barsResult.mmds) {
       barsResult.mmds.forEach((mmd) => {
         if (mmd.points?.time >= from) {
           const key = JSON.stringify(mmd);
+          if (mmd.is_done === false) {
+            overlayMmds.push({
+              key,
+              time: mmd.points.time,
+              price: mmd.points.price,
+              text: mmd.text,
+              isBuy: mmd.text.includes("B"),
+            });
+          }
           const existed = chartContainer.mmds.find((item) => item.key === key);
           if (existed) return;
-          chartContainer.mmds.push({
-            time: mmd.points.time,
-            key,
-            mmd,
-            id: ChartUtils.createMmdShape(this.chart, mmd),
-          });
+          if (mmd.is_done === false) {
+            // 无 shape：清除/删除时跳过 removeEntity（overlay:true 标记）
+            chartContainer.mmds.push({
+              time: mmd.points.time,
+              key,
+              mmd,
+              overlay: true,
+            });
+          } else {
+            chartContainer.mmds.push({
+              time: mmd.points.time,
+              key,
+              mmd,
+              id: ChartUtils.createMmdShape(this.chart, mmd),
+            });
+          }
         }
       });
+    }
+
+    // DOM 覆盖层渲染（背驰气泡 + 待确认"?"号），全量重建后立即重定位
+    if (this.clOverlay) {
+      this.clOverlay.render(overlayBcs, overlayMmds);
     }
   }
 

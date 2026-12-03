@@ -69,13 +69,10 @@ class BackTestKlines(MarketDatas):
         # 是否使用 cache 保存所有k线数据，True 会将代码周期时间段内所有数据读取并保存到内存，False 在每次使用的时候从数据库中获取
         # True 在多代码时会占用太多内存，这时可以设置为 False 增加使用数据库按需获取，增加运行时间，减少占用内存空间
         self.load_data_to_cache = True
-        self.load_kline_nums = 10000  # 每次重新加载的K线数量
-        self.cl_data_kline_max_nums = 50000  # 缠论数据中最大保存的k线数量
-
-        # 是否使用 cache 保存所有k线数据，True 会将代码周期时间段内所有数据读取并保存到内存，False 在每次使用的时候从数据库中获取
-        # True 在多代码时会占用太多内存，这时可以设置为 False 增加使用数据库按需获取，增加运行时间，减少占用内存空间
-        self.load_data_to_cache = True
-        self.load_kline_nums = 10000  # 每次重新加载的K线数量
+        # 每次按回放时间截取的最大K线数量：
+        # K线从库内最早（上市日期）加载，回放时按现在时间往前截这么多根计算缠论，
+        # 与 cl_data_kline_max_nums 对齐，保证全量历史尽可能完整参与结构计算
+        self.load_kline_nums = 50000
         self.cl_data_kline_max_nums = 50000  # 缠论数据中最大保存的k线数量
         self.del_volume_zero = False  # 是否删除成交量为 0 的K线数据
 
@@ -271,13 +268,11 @@ class BackTestKlines(MarketDatas):
             for _f in self.frequencys:
                 key = f"{code}_{_f}"
                 if key not in self.all_klines:
-                    # 从数据库获取日期区间的所有行情
+                    # 直接从数据库加载上市以来（库内最早）到回测结束的全部行情，
+                    # 缠论结构计算可使用完整历史前置，而非仅时间窗口或固定天数前置
                     all_klines = self.ex.klines(
                         code,
                         _f,
-                        start_date=self._cal_start_date_by_frequency(
-                            self.start_date, _f
-                        ),
                         end_date=fun.datetime_to_str(self.end_date),
                         args={"limit": None},
                     )
@@ -371,99 +366,6 @@ class BackTestKlines(MarketDatas):
 
         self._use_times["convert_klines"] += time.time() - _time
         return klines
-
-    def _cal_start_date_by_frequency(self, start_date: datetime, frequency) -> str:
-        """
-        按照周期，计算行情获取的开始时间
-        :param start_date :
-        :param frequency:
-        :return:
-        """
-        market_days_freq_maps = {
-            "a": {
-                "w": 10000,
-                "d": 7000,
-                "120m": 500,
-                "4h": 500,
-                "60m": 500,
-                "30m": 700,
-                "15m": 350,
-                "5m": 600,
-                "1m": 100,
-            },
-            "hk": {
-                "d": 5000,
-                "120m": 500,
-                "4h": 500,
-                "60m": 100,
-                "30m": 100,
-                "15m": 50,
-                "5m": 25,
-                "1m": 5,
-            },
-            "us": {
-                "w": 365 * 20,
-                "d": 365 * 10,
-                "120m": 2000,
-                "60m": 1000,
-                "30m": 500,
-                "15m": 250,
-                "10m": 200,
-                "5m": 80,
-                "1m": 15,
-            },
-            "currency": {
-                "w": 2000,
-                "d": 2000,
-                "6h": 1000,
-                "4h": 1000,
-                "3h": 1000,
-                "120m": 500,
-                "60m": 210,
-                "30m": 105,
-                "15m": 55,
-                "10m": 25,
-                "8m": 25,
-                "5m": 18,
-                "1m": 4,
-            },
-            "futures": {
-                "d": 5000,
-                "120m": 500,
-                "4h": 500,
-                "60m": 500,
-                "30m": 500,
-                "15m": 480,
-                "10m": 240,
-                "6m": 300,
-                "5m": 300,
-                "3m": 150,
-                "1m": 60,
-            },
-        }
-        for _freq in [
-            "w",
-            "d",
-            "120m",
-            "6h",
-            "4h",
-            "3h",
-            "60m",
-            "30m",
-            "15m",
-            "10m",
-            "8m",
-            "6m",
-            "5m",
-            "3m",
-            "1m",
-        ]:
-            if _freq == frequency:
-                return (
-                    start_date
-                    - datetime.timedelta(days=market_days_freq_maps[self.market][_freq])
-                ).strftime(self.time_fmt)
-        raise Exception(f"不支持的周期 {frequency}")
 
 
 if __name__ == "__main__":

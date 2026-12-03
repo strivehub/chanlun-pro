@@ -1,5 +1,7 @@
 import datetime
 import logging
+import os
+import pathlib
 import time
 from functools import wraps
 
@@ -11,12 +13,54 @@ from chanlun.config import get_data_path
 # 统一时区
 __tz = pytz.timezone(str(get_localzone()))
 
+# 日志统一存放于工程运行目录下的 logs/（而非用户数据目录），
+# 已在 .gitignore 中忽略，不入版本库
+_LOG_PATH = pathlib.Path(__file__).resolve().parents[2] / "logs"
+
+
+def get_log_path() -> pathlib.Path:
+    """日志存放目录：工程运行目录下的 logs/"""
+    return _LOG_PATH
+
+
+class DailyDirFileHandler(logging.FileHandler):
+    """
+    按天新建日志文件、按月归档目录的 FileHandler：
+    logs/YYYY-MM/<name去掉.log>.YYYY-MM-DD.log，跨天写入时自动切换新文件
+    """
+
+    def __init__(self, log_dir, filename, encoding=None):
+        self._log_dir = log_dir
+        self._base_name = filename
+        if filename.endswith(".log"):
+            self._base_name = filename[: -len(".log")]
+        self._cur_date = None
+        super().__init__(
+            self._build_path(), encoding=encoding, mode="a", delay=True
+        )
+
+    def _build_path(self) -> str:
+        self._cur_date = datetime.date.today()
+        month_dir = self._log_dir / self._cur_date.strftime("%Y-%m")
+        month_dir.mkdir(parents=True, exist_ok=True)
+        return str(
+            month_dir / f"{self._base_name}.{self._cur_date.strftime('%Y-%m-%d')}.log"
+        )
+
+    def emit(self, record):
+        # 跨天：关闭当前文件，切换到新日期的文件（FileHandler.emit 会自动重开）
+        if datetime.date.today() != self._cur_date:
+            self.close()
+            self.baseFilename = os.path.abspath(self._build_path())
+        super().emit(record)
+
 
 def get_logger(filename=None, level=logging.INFO) -> logging.Logger:
     """
     获取一个日志记录的对象
+    文件日志按天新建、按月归档：logs/YYYY-MM/<name>.YYYY-MM-DD.log
     """
-    log_path = get_data_path() / "logs"
+    log_path = get_log_path()
     if log_path.is_dir() is False:
         try:
             log_path.mkdir(parents=True)
@@ -33,15 +77,15 @@ def get_logger(filename=None, level=logging.INFO) -> logging.Logger:
     for _h in logger.handlers:
         if isinstance(_h, logging.StreamHandler):
             stream_exists = True
-        if isinstance(_h, logging.FileHandler):
+        if isinstance(_h, DailyDirFileHandler):
             file_exists = True
     if stream_exists is False:
         logger.addHandler(stream_handler)
 
     if filename and file_exists is False:
         try:
-            file_handler = logging.FileHandler(
-                filename=str(log_path / filename), encoding="utf-8"
+            file_handler = DailyDirFileHandler(
+                log_path, filename, encoding="utf-8"
             )
         except OSError as e:
             # 数据目录不可写时不能让日志初始化阻断程序启动

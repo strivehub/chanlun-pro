@@ -44,7 +44,7 @@ from tornado.ioloop import IOLoop
 from tornado.wsgi import WSGIContainer
 
 import chanlun.encodefix  # Fix Windows print 乱码问题  # noqa: F401
-from chanlun import config
+from chanlun import config, fun
 
 try:
     from cl_app import create_app
@@ -55,6 +55,56 @@ except Exception as e:
     if is_wpf_launcher is False:
         input("出现异常，按回车键退出")
 
+def _get_lan_ip() -> str:
+    """获取本机局域网 IP（UDP connect 不实际发包，无网络也能返回）"""
+    import socket
+
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as _s:
+            _s.connect(("8.8.8.8", 80))
+            return _s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+
+
+def _print_startup_info(host: str, port: int):
+    """打印启动信息（控制台 + 写入 logs/web.log）：时间 / 主机名 / 监听地址 / 访问 URL 等"""
+    import datetime
+    import getpass
+    import platform
+    import socket
+
+    _now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    _hostname = platform.node() or socket.gethostname()
+    try:
+        _user = getpass.getuser()
+    except Exception:  # noqa: BLE001
+        _user = "-"
+    _lan_ip = _get_lan_ip()
+    _log_dir = fun.get_log_path()
+    _lines = [
+        "=" * 60,
+        "缠论 Web 服务启动成功",
+        "-" * 60,
+        f"启动时间   : {_now}",
+        f"主机名     : {_hostname}  (用户: {_user})",
+        f"监听地址   : {host}:{port}",
+        f"访问 URL   : http://127.0.0.1:{port}   (本机)",
+    ]
+    if _lan_ip not in ("127.0.0.1", "0.0.0.0"):
+        _lines.append(f"             http://{_lan_ip}:{port}   (局域网)")
+    _lines += [
+        f"日志目录   : {_log_dir}",
+        f"Python     : {platform.python_version()}",
+        "=" * 60,
+    ]
+    for _line in _lines:
+        print(_line)
+    # 同步写入本地日志文件（logs/web_requests.log，与请求日志同一文件）
+    _log = fun.get_logger("web_requests.log")
+    _log.info("[startup] " + " | ".join(_lines[1:-1]))
+
+
 if __name__ == "__main__":
     try:
         app = create_app()
@@ -62,8 +112,8 @@ if __name__ == "__main__":
         s = HTTPServer(WSGIContainer(app, executor=ThreadPoolExecutor(10)))
         s.bind(9900, config.WEB_HOST)
 
-        print("启动成功")
         s.start(1)
+        _print_startup_info(config.WEB_HOST, 9900)
 
         if len(sys.argv) >= 2 and sys.argv[1] == "nobrowser":
             pass

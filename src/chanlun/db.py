@@ -718,6 +718,30 @@ class DB:
             else:
                 return last_date[0].strftime("%Y-%m-%d %H:%M:%S")
 
+    def klines_first_datetime(self, market, code, frequency):
+        """
+        查询k线表中最早一条记录的日期（用于检测头部缺口，如回测前置历史缺失）
+        :param market:
+        :param code:
+        :param frequency:
+        :return:
+        """
+        with self.Session() as session:
+            table = self.klines_tables(market, code)
+            first_date = (
+                session.query(table.dt)
+                .filter(table.code == code)
+                .filter(table.f == frequency)
+                .order_by(table.dt.asc())
+                .first()
+            )
+            if first_date is None:
+                return None
+            if market == "a":
+                return first_date[0].strftime("%Y-%m-%d")
+            else:
+                return first_date[0].strftime("%Y-%m-%d %H:%M:%S")
+
     def klines_insert(
         self, market: str, code: str, frequency: str, klines: pd.DataFrame
     ):

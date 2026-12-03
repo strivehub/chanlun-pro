@@ -46,6 +46,16 @@ def backtest_pkl_file(task_id: str):
     return pkl_dir / f"task_{task_id}.pkl"
 
 
+def _backtest_log_file(day: datetime.date):
+    """回测引擎日志文件路径（按天新建、按月归档：logs/YYYY-MM/my_backtest.YYYY-MM-DD.log）"""
+    _d = day.strftime("%Y-%m")
+    return (
+        fun.get_log_path()
+        / _d
+        / f"my_backtest.{day.strftime('%Y-%m-%d')}.log"
+    )
+
+
 def _update_task(task_id: str, **kwargs):
     """更新任务表字段"""
     from chanlun.db import db
@@ -171,6 +181,9 @@ def _sync_kline_data(task_id: str, config: dict) -> list[str]:
 
     _tz_start = fun.str_to_datetime(config["start_datetime"])
     _tz_end = fun.str_to_datetime(config["end_datetime"])
+    # 数据起点 = 上市日期：不做任何固定天数的区间前移，
+    # 上市以来历史补齐由 kline_sync.sync 阶段1 负责（锚点+标记文件，每 code+freq 一次），
+    # 这里只负责回测窗口本身的同步
     _codes = list(dict.fromkeys([config["base_code"]] + list(config["codes"])))
     _freqs = list(config["frequencys"])
 
@@ -312,7 +325,9 @@ def run_backtest_task(task_id: str):
         # 记录回测日志位置：run() 期间引擎会吞掉策略异常仅记日志（backtest.py
         # 对每个 code 的执行包了 except），跑完后统计增量中的"异常"行数，
         # 有则告警，避免"策略bug被吞 -> 完成+全0指标"误导用户
-        _log_file = get_data_path() / "logs" / "my_backtest.log"
+        # 日志文件按天新建、按月归档（logs/YYYY-MM/my_backtest.YYYY-MM-DD.log）
+        _log_start_day = datetime.date.today()
+        _log_file = _backtest_log_file(_log_start_day)
         _log_pos = _log_file.stat().st_size if _log_file.is_file() else 0
         bt = BackTest(
             {
@@ -345,17 +360,27 @@ def run_backtest_task(task_id: str):
 
         # 完成消息：数据同步阶段有警告（在线无数据等）时附注，便于区分"无数据"与"无信号"
         # 引擎吞掉的策略异常（backtest.py 循环内 except 只记日志）也统计告警
+        # 任务跨天时日志切换到了新日期文件，需要把新旧两个文件都统计上
         _warns = list(_sync_warnings)
-        if _log_file.is_file():
-            with open(_log_file, encoding="utf-8", errors="replace") as _f:
-                _f.seek(_log_pos)
-                _err_cnt = sum(
+        _err_cnt = 0
+        for _lf, _from_pos in [
+            (_log_file, _log_pos),
+            (
+                _backtest_log_file(datetime.date.today()),
+                0 if datetime.date.today() != _log_start_day else None,
+            ),
+        ]:
+            if _from_pos is None or not _lf.is_file():
+                continue
+            with open(_lf, encoding="utf-8", errors="replace") as _f:
+                _f.seek(_from_pos)
+                _err_cnt += sum(
                     1
                     for _line in _f
                     if " 异常" in _line or "执行记录持仓信息" in _line
                 )
-            if _err_cnt > 0:
-                _warns.append(f"策略执行捕获 {_err_cnt} 条异常，请检查日志")
+        if _err_cnt > 0:
+            _warns.append(f"策略执行捕获 {_err_cnt} 条异常，请检查日志")
         _finish_msg = "回测完成"
         if _warns:
             _finish_msg += "（注意：" + "；".join(_warns[:3]) + "）"

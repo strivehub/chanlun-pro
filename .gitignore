@@ -164,3 +164,6 @@ src/cl_vnpy/.vntrader
 src/cl_myquant/gmcache
 # 无用的排除
 /my_debug
+
+# 运行日志（按天/月归档在本目录 logs/ 下）
+logs/

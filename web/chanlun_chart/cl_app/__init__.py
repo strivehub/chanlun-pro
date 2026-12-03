@@ -24,7 +24,7 @@ from apscheduler.events import (
 )
 from apscheduler.executors.tornado import TornadoExecutor
 from apscheduler.schedulers.tornado import TornadoScheduler
-from flask import Flask, redirect, render_template, request, send_file
+from flask import Flask, g, redirect, render_template, request, send_file
 from flask_login import LoginManager, UserMixin, login_required, login_user
 from tzlocal import get_localzone
 
@@ -268,6 +268,55 @@ def create_app(test_config=None):
     app.logger.addFilter(
         lambda record: "/static/" not in record.getMessage().lower()
     )  # 过滤静态资源请求日志
+
+    # 请求访问日志：非静态资源请求（页面/回测任务/查询等）记录到
+    # logs/web_requests.log（文件）与控制台，含来源IP、方法、路径、
+    # 参数摘要、状态码与耗时
+    _req_log = fun.get_logger("web_requests.log")
+
+    @app.before_request
+    def _req_log_before():
+        g._req_start_ts = time.time()
+
+    @app.after_request
+    def _req_log_after(resp):
+        try:
+            _path = request.path
+            if _path.startswith("/static/"):
+                return resp
+            _dur_ms = (time.time() - getattr(g, "_req_start_ts", time.time())) * 1000
+            _args = ""
+            if request.query_string:
+                _args = "?" + request.query_string.decode("utf-8")
+            _info = ""
+            if request.method == "POST":
+                # 表单/JSON 参数摘要（隐藏密码类字段，避免敏感信息落日志）
+                _params = {}
+                for _k, _v in request.form.items():
+                    if "pwd" in _k.lower() or "password" in _k.lower():
+                        _params[_k] = "***"
+                    else:
+                        _params[_k] = _v
+                if request.is_json:
+                    try:
+                        _body = request.get_json(silent=True) or {}
+                        if isinstance(_body, dict):
+                            for _k, _v in _body.items():
+                                if isinstance(_v, (str, int, float, bool)):
+                                    _params[_k] = _v
+                    except Exception:  # noqa: BLE001
+                        pass
+                if _params:
+                    _info = " " + str(_params)
+                    if len(_info) > 300:
+                        _info = _info[:300] + "…"
+            _req_log.info(
+                f"[req] {request.remote_addr} {request.method} "
+                f"{_path}{_args}{_info} -> {resp.status_code} ({_dur_ms:.0f}ms)"
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        return resp
 
     # 添加登录验证
     app.secret_key = load_secret_key()

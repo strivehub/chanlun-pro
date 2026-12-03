@@ -134,6 +134,15 @@ class ExchangeDB(Exchange):
         """
         return db.klines_last_datetime(self.market, code, frequency)
 
+    def query_first_datetime(self, code, frequency) -> None | str:
+        """
+        查询交易对儿最早数据时间（用于检测头部缺口，如回测前置历史缺失）
+        :param frequency:
+        :param code:
+        :return:
+        """
+        return db.klines_first_datetime(self.market, code, frequency)
+
     def insert_klines(self, code, frequency, klines):
         """
         批量添加交易对儿Kline数据

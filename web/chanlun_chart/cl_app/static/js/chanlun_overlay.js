@@ -1,0 +1,396 @@
+// 背驰椭圆气泡 + 待确认"?"号 的 DOM 自绘覆盖层
+//
+// 背景：TradingView 内置图形（balloon / arrow）不支持发光呼吸动画，
+// 也不支持"气泡可拖动、K线锚点固定、连接段随拖动拉伸"的自定义交互，
+// 因此这两类元素以 DOM 覆盖层实现（挂在 TV 图表 iframe 内主图 pane 上）：
+// 1. 背驰椭圆气泡：默认贴近K线锚点（小尖尖朝下抵住锚点）；鼠标可拖动，
+//    拖动后锚点处保留固定小圆点，连接线段从锚点拉伸到气泡椭圆边缘，始终可见；
+//    拖动偏移仅会话内有效（刷新页面/切换标的周期后回到默认位置）。
+// 2. 待确认"?"号（未定型线上的买卖点）：独立底色方框 + 方向小尖 + 问号加粗，
+//    问号做发光呼吸动画（尺寸 0.5x ~ 1.8x 渐变，光晕最弱时不消失）。
+//
+// 坐标换算：TV 公开 API 无坐标转换（此库版本），走内部接口：
+//   x = chart.getTimeScale()._timeScale.timeToCoordinate(time)   （相对主 pane 左缘）
+//   y = chart.chartModel().mainSeries().priceScale().priceToCoordinate(price)（相对主 pane 顶）
+/* global Utils, CHART_CONFIG */
+
+class ChanlunOverlay {
+  constructor(manager) {
+    this.manager = manager;
+    this.chart = manager.chart;
+    this.theme = Utils.get_local_data("theme");
+    this.items = []; // 当前已创建的 DOM 项
+    this._offsets = {}; // 气泡拖动偏移 {key: {x, y, dragged}}，仅会话内有效
+    this._root = null; // 覆盖层根容器（iframe 内，覆盖主 pane）
+    this._svg = null; // 连接线/锚点 SVG
+    this._doc = null; // iframe document
+    this._iwin = null; // iframe window
+    this._paneEl = null; // 主图 pane 元素
+    this._api = null; // 坐标换算函数缓存（随标的/周期变化失效）
+    this._dragging = null;
+  }
+
+  // 定位 TV iframe 与主 pane，创建覆盖层容器、注入样式、订阅重定位事件
+  attach() {
+    this._injectStyles(document);
+    this._waitForFrame(0);
+  }
+
+  // iframe 异步创建：轮询直到找到（最多 ~15s）
+  _waitForFrame(times) {
+    if (times > 60) {
+      console.warn("ChanlunOverlay: iframe 未找到，覆盖层未启用");
+      return;
+    }
+    const host = document.getElementById(
+      "tv_chart_container_" + this.manager.id
+    );
+    const iframe =
+      host && host.querySelector("iframe") ? host.querySelector("iframe") : null;
+    if (!iframe || !iframe.contentDocument) {
+      setTimeout(() => this._waitForFrame(times + 1), 250);
+      return;
+    }
+    this._iwin = iframe.contentWindow;
+    this._doc = iframe.contentDocument;
+    this._injectStyles(this._doc);
+    this._ensureRoot(true);
+    // 图表平移/缩放：实时重定位（不等 1s 防抖重绘）
+    this.chart
+      .onVisibleRangeChanged()
+      .subscribe(null, () => this.reposition());
+    // pane 尺寸变化（窗口缩放/增删指标 pane）
+    this._iwin.addEventListener("resize", () => this._syncRootBounds());
+    if (typeof ResizeObserver !== "undefined" && this._doc.body) {
+      this._ro = new ResizeObserver(() => {
+        this._syncRootBounds();
+        this.reposition();
+      });
+      this._ro.observe(this._doc.body);
+    }
+  }
+
+  // 覆盖层样式（注入父文档与 iframe 文档，类名统一 cl-ov- 前缀避免冲突）
+  _injectStyles(doc) {
+    if (doc.getElementById("cl-ov-styles")) return;
+    const undC = CHART_CONFIG.COLORS.MMD_UNDONE || "#FF3B30";
+    const style = doc.createElement("style");
+    style.id = "cl-ov-styles";
+    style.textContent = `
+.cl-ov-root{position:absolute;pointer-events:none;overflow:hidden;z-index:4;}
+.cl-ov-svg{position:absolute;left:0;top:0;width:100%;height:100%;}
+.cl-ov-bc{position:absolute;pointer-events:auto;cursor:grab;display:flex;align-items:center;
+  justify-content:center;border-radius:50%;font-size:12px;font-weight:600;white-space:nowrap;
+  user-select:none;-webkit-user-select:none;touch-action:none;}
+.cl-ov-bc.cl-ov-dragging{cursor:grabbing;}
+.cl-ov-mmd{position:absolute;pointer-events:none;display:flex;align-items:center;justify-content:center;
+  padding:2px 8px;font-size:12px;font-weight:700;white-space:nowrap;border-radius:6px;user-select:none;}
+.cl-ov-mmd .cl-ov-mmd-q{display:inline-block;margin-left:2px;font-weight:900;transform-origin:center;
+  animation:clQPulse 1.5s ease-in-out infinite;}
+@keyframes clQPulse{
+  0%,100%{transform:scale(.5);text-shadow:0 0 2px ${undC}cc,0 0 4px ${undC}99;}
+  50%{transform:scale(1.8);text-shadow:0 0 8px ${undC},0 0 14px ${undC}e6,0 0 22px ${undC}cc;}
+}
+`;
+    (doc.head || doc.documentElement).appendChild(style);
+  }
+
+  // 确保根容器挂在主 pane 上（pane 元素可能因布局变化重建，懒重查）
+  _ensureRoot(force) {
+    if (!this._doc) return false;
+    const panes = this._doc.querySelectorAll(".chart-markup-table.pane");
+    const paneEl = panes.length > 0 ? panes[0] : null; // 第一个 pane 即主图（主序列）
+    if (!paneEl) return false;
+    if (force || !this._paneEl || !this._doc.contains(this._root)) {
+      this._paneEl = paneEl;
+      if (!this._root) {
+        this._root = this._doc.createElement("div");
+        this._root.className = "cl-ov-root";
+        this._svg = this._doc.createElementNS(
+          "http://www.w3.org/2000/svg",
+          "svg"
+        );
+        this._svg.setAttribute("class", "cl-ov-svg");
+        this._root.appendChild(this._svg);
+        this._doc.body.appendChild(this._root);
+      }
+      this._syncRootBounds();
+    }
+    return true;
+  }
+
+  // 根容器覆盖主 pane 区域（pane 相对 iframe 视口定位）
+  _syncRootBounds() {
+    if (!this._root || !this._paneEl) return;
+    const rect = this._paneEl.getBoundingClientRect();
+    this._root.style.left = rect.left + "px";
+    this._root.style.top = rect.top + "px";
+    this._root.style.width = rect.width + "px";
+    this._root.style.height = rect.height + "px";
+  }
+
+  // 坐标换算（内部 API，缓存；标的/周期变化后由 clearAll 失效）
+  _apiFns() {
+    if (this._api) return this._api;
+    let ts, ps;
+    try {
+      ts = this.chart.getTimeScale()._timeScale;
+      ps = this.chart.chartModel().mainSeries().priceScale();
+    } catch (e) {
+      return null;
+    }
+    this._api = {
+      x: (t) => {
+        try {
+          return ts.timeToCoordinate(t);
+        } catch (e) {
+          return null;
+        }
+      },
+      y: (p) => {
+        try {
+          return ps.priceToCoordinate(p);
+        } catch (e) {
+          return null;
+        }
+      },
+    };
+    return this._api;
+  }
+
+  // 全量重建（drawChartElements 每次调用；DOM 重建很轻）
+  render(bcs, mmds) {
+    this._clearItems();
+    if (!this._ensureRoot(false)) return;
+    const bcColors = CHART_CONFIG.getBcColors(this.theme);
+    bcs.forEach((bc) => this._addBc(bc, bcColors));
+    mmds.forEach((mmd) => this._addMmd(mmd));
+    this.reposition();
+  }
+
+  // 移除全部 DOM 项（根容器保留复用）
+  _clearItems() {
+    this.items.forEach((it) => {
+      if (it.el && it.el.parentNode) it.el.parentNode.removeChild(it.el);
+      if (it.line) it.line.remove();
+      if (it.tip) it.tip.remove();
+    });
+    this.items = [];
+    this._dragging = null;
+  }
+
+  // 清空（clear_draw_chanlun 调用）："last" 保留拖动偏移（tick 场景勿打断用户拖动结果），
+  // 全量清除（切标的/周期/加载）同时失效坐标缓存与拖动偏移
+  clearAll(clearType) {
+    this._clearItems();
+    this._api = null;
+    if (clearType !== "last") {
+      this._offsets = {};
+    }
+  }
+
+  // 创建背驰椭圆气泡（可拖动、连接线）
+  _addBc(bc, bcColors) {
+    const doc = this._doc;
+    const w = Math.max(58, bc.text.length * 12 + 28);
+    const h = 32;
+    const el = doc.createElement("div");
+    el.className = "cl-ov-bc";
+    el.style.width = w + "px";
+    el.style.height = h + "px";
+    el.style.background = this._hexToRgba(bcColors.BG, 0.68);
+    el.style.color = bcColors.TEXT;
+    el.style.border = "1px solid " + this._hexToRgba(bcColors.BG, 0.9);
+    el.textContent = bc.text;
+    el.title = "背驰（可拖动）";
+    const ns = "http://www.w3.org/2000/svg";
+    const line = doc.createElementNS(ns, "line");
+    line.setAttribute("stroke", this._hexToRgba(bcColors.BG, 0.85));
+    line.setAttribute("stroke-width", "1.5");
+    const tip = doc.createElementNS(ns, "polygon");
+    tip.setAttribute("fill", this._hexToRgba(bcColors.BG, 0.9));
+    this._svg.appendChild(line);
+    this._svg.appendChild(tip);
+    this._root.appendChild(el);
+    const item = {
+      kind: "bc",
+      key: bc.key,
+      time: bc.time,
+      price: bc.price,
+      w,
+      h,
+      el,
+      line,
+      tip,
+      off: this._offsets[bc.key] || { x: 0, y: 0, dragged: false },
+    };
+    this.items.push(item);
+    this._bindDrag(item);
+  }
+
+  // 创建待确认"?"号方框（底色方框 + 方向小尖 + 问号发光呼吸）
+  _addMmd(mmd) {
+    const doc = this._doc;
+    const c = CHART_CONFIG.COLORS.MMD_UNDONE || "#FF3B30";
+    const el = doc.createElement("div");
+    el.className = "cl-ov-mmd";
+    el.style.background = this._hexToRgba(c, 0.16);
+    el.style.border = "1px solid " + c;
+    el.style.color = c;
+    el.style.boxShadow = "0 0 6px " + this._hexToRgba(c, 0.35);
+    const textSpan = doc.createElement("span");
+    textSpan.textContent = mmd.text;
+    const qSpan = doc.createElement("span");
+    qSpan.className = "cl-ov-mmd-q";
+    qSpan.textContent = "?";
+    el.appendChild(textSpan);
+    el.appendChild(qSpan);
+    // 方向小尖：保持 arrow_up（买点在K线下方尖朝上）/ arrow_down 语义
+    const tipEl = doc.createElement("div");
+    tipEl.style.cssText = `position:absolute;left:50%;transform:translateX(-50%);
+      width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;`;
+    if (mmd.isBuy) {
+      tipEl.style.top = "-6px";
+      tipEl.style.borderBottom = "6px solid " + c;
+    } else {
+      tipEl.style.bottom = "-6px";
+      tipEl.style.borderTop = "6px solid " + c;
+    }
+    el.appendChild(tipEl);
+    this._root.appendChild(el);
+    this.items.push({
+      kind: "mmd",
+      key: mmd.key,
+      time: mmd.time,
+      price: mmd.price,
+      isBuy: mmd.isBuy,
+      el,
+      w: 0, // append 后测量
+      h: 0,
+    });
+  }
+
+  // 重定位全部项（图表平移/缩放/resize/high-frequency 调用，保持轻量）
+  reposition() {
+    if (!this._root || this.items.length === 0) return;
+    const api = this._apiFns();
+    if (!api) return;
+    // pane 位置可能因增删指标 pane 变化，顺带同步
+    this._syncRootBounds();
+    this.items.forEach((it) => this._repositionItem(it, api));
+  }
+
+  _repositionItem(item, api) {
+    const ax = api.x(item.time);
+    const ay = api.y(item.price);
+    if (ax == null || ay == null) {
+      item.el.style.display = "none";
+      if (item.line) item.line.style.display = "none";
+      if (item.tip) item.tip.style.display = "none";
+      return;
+    }
+    item.el.style.display = "flex";
+    if (item.kind === "mmd") {
+      if (!item.w) {
+        // 首次定位时测量实际尺寸
+        item.w = item.el.offsetWidth || 46;
+        item.h = item.el.offsetHeight || 22;
+      }
+      const dir = item.isBuy ? 1 : -1; // 买点在K线下方，卖点在上方
+      item.el.style.left = ax - item.w / 2 + "px";
+      item.el.style.top = ay + dir * (item.h / 2 + 12) - item.h / 2 + "px";
+      return;
+    }
+
+    // ---- bc 气泡 ----
+    const off = item.off.dragged
+      ? item.off
+      : { x: 0, y: -(item.h / 2 + 8) }; // 默认：气泡下缘贴近锚点上方
+    const cx = ax + off.x;
+    const cy = ay + off.y;
+    item.el.style.left = cx - item.w / 2 + "px";
+    item.el.style.top = cy - item.h / 2 + "px";
+    if (!item.off.dragged) {
+      // 默认状态：小尖尖从气泡底边正中抵住K线锚点（经典 balloon 尾巴），连线隐藏
+      item.line.style.display = "none";
+      item.tip.style.display = "";
+      item.tip.setAttribute(
+        "points",
+        `${ax - 5},${ay - 9} ${ax + 5},${ay - 9} ${ax},${ay}`
+      );
+      return;
+    }
+    // 拖动状态：锚点固定小圆点，连接线从锚点拉伸到气泡椭圆边缘（长度可为 0，连接始终保留）
+    const dx = cx - ax;
+    const dy = cy - ay;
+    const a = item.w / 2;
+    const b = item.h / 2;
+    const denom = Math.sqrt((dx / a) ** 2 + (dy / b) ** 2) || 1e-6;
+    const s = 1 / denom; // 椭圆边界参数（>1 表示锚点在椭圆内部）
+    const ex = cx - dx * s;
+    const ey = cy - dy * s;
+    item.tip.setAttribute(
+      "points",
+      `${ax - 3.2},${ay} ${ax + 3.2},${ay} ${ax + 3.2},${ay - 3.2} ${ax - 3.2},${ay - 3.2}`
+    ); // 锚点小方块（固定于K线）
+    item.tip.style.display = "";
+    item.line.style.display = "";
+    item.line.setAttribute("x1", ax);
+    item.line.setAttribute("y1", ay);
+    item.line.setAttribute("x2", s > 1 ? ax : ex);
+    item.line.setAttribute("y2", s > 1 ? ay : ey);
+  }
+
+  // 气泡拖动（pointer capture；仅平移气泡中心偏移，锚点/K线不动）
+  _bindDrag(item) {
+    const el = item.el;
+    el.addEventListener("pointerdown", (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      el.setPointerCapture(ev.pointerId);
+      el.classList.add("cl-ov-dragging");
+      const base = item.off.dragged
+        ? item.off
+        : { x: 0, y: -(item.h / 2 + 8) };
+      this._dragging = {
+        item,
+        px: ev.clientX,
+        py: ev.clientY,
+        base,
+      };
+    });
+    el.addEventListener("pointermove", (ev) => {
+      if (!this._dragging || this._dragging.item !== item) return;
+      ev.stopPropagation();
+      const drag = this._dragging;
+      item.off = {
+        x: drag.base.x + (ev.clientX - drag.px),
+        y: drag.base.y + (ev.clientY - drag.py),
+        dragged: true,
+      };
+      this._offsets[item.key] = item.off;
+      const api = this._apiFns();
+      if (api) this._repositionItem(item, api);
+    });
+    const endDrag = () => {
+      if (this._dragging && this._dragging.item === item) {
+        this._dragging = null;
+        el.classList.remove("cl-ov-dragging");
+      }
+    };
+    el.addEventListener("pointerup", endDrag);
+    el.addEventListener("pointercancel", endDrag);
+  }
+
+  _hexToRgba(hex, alpha) {
+    let h = (hex || "#999999").replace("#", "");
+    if (h.length === 3) {
+      h = h
+        .split("")
+        .map((c) => c + c)
+        .join("");
+    }
+    const n = parseInt(h, 16);
+    return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+  }
+}
