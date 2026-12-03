@@ -112,6 +112,7 @@ ENV/
 env.bak/
 venv.bak/
 .claude/
+.cac/
 
 # Spyder project settings
 .spyderproject
@@ -167,3 +168,4 @@ src/cl_myquant/gmcache
 
 # 运行日志（按天/月归档在本目录 logs/ 下）
 logs/
+

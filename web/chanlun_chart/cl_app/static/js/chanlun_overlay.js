@@ -80,7 +80,7 @@ class ChanlunOverlay {
 .cl-ov-root{position:absolute;pointer-events:none;overflow:hidden;z-index:4;}
 .cl-ov-svg{position:absolute;left:0;top:0;width:100%;height:100%;}
 .cl-ov-bc{position:absolute;pointer-events:auto;cursor:grab;display:flex;align-items:center;
-  justify-content:center;border-radius:50%;font-size:12px;font-weight:600;white-space:nowrap;
+  justify-content:center;font-size:12px;font-weight:600;white-space:nowrap;
   user-select:none;-webkit-user-select:none;touch-action:none;}
 .cl-ov-bc.cl-ov-dragging{cursor:grabbing;}
 .cl-ov-mmd{position:absolute;pointer-events:none;display:flex;align-items:center;justify-content:center;
@@ -189,15 +189,17 @@ class ChanlunOverlay {
     }
   }
 
-  // 创建背驰椭圆气泡（可拖动、连接线）
+  // 创建背驰气泡（可拖动、连接线）
+  // 形状与原 TV balloon 一致：宽度自适应文字的圆角长方形（四角椭圆弧度），非正圆椭圆
   _addBc(bc, bcColors) {
     const doc = this._doc;
-    const w = Math.max(58, bc.text.length * 12 + 28);
-    const h = 32;
+    const w = Math.max(58, bc.text.length * 12 + 20);
+    const h = 26;
     const el = doc.createElement("div");
     el.className = "cl-ov-bc";
     el.style.width = w + "px";
     el.style.height = h + "px";
+    el.style.borderRadius = h / 2 + "px"; // 四角椭圆弧度（胶囊圆角）
     el.style.background = this._hexToRgba(bcColors.BG, 0.68);
     el.style.color = bcColors.TEXT;
     el.style.border = "1px solid " + this._hexToRgba(bcColors.BG, 0.9);
@@ -316,19 +318,17 @@ class ChanlunOverlay {
       item.tip.style.display = "";
       item.tip.setAttribute(
         "points",
-        `${ax - 5},${ay - 9} ${ax + 5},${ay - 9} ${ax},${ay}`
+        `${ax - 5},${ay - 8} ${ax + 5},${ay - 8} ${ax},${ay}`
       );
       return;
     }
-    // 拖动状态：锚点固定小圆点，连接线从锚点拉伸到气泡椭圆边缘（长度可为 0，连接始终保留）
+    // 拖动状态：锚点固定小方块，连接线从锚点拉伸到气泡圆角矩形边界（连接始终保留）
     const dx = cx - ax;
     const dy = cy - ay;
-    const a = item.w / 2;
-    const b = item.h / 2;
-    const denom = Math.sqrt((dx / a) ** 2 + (dy / b) ** 2) || 1e-6;
-    const s = 1 / denom; // 椭圆边界参数（>1 表示锚点在椭圆内部）
-    const ex = cx - dx * s;
-    const ey = cy - dy * s;
+    // 矩形边界参数（<1 锚点在矩形外；圆角半径小，按矩形近似即可）
+    const tx = dx !== 0 ? item.w / 2 / Math.abs(dx) : Infinity;
+    const ty = dy !== 0 ? item.h / 2 / Math.abs(dy) : Infinity;
+    const tEdge = Math.min(tx, ty);
     item.tip.setAttribute(
       "points",
       `${ax - 3.2},${ay} ${ax + 3.2},${ay} ${ax + 3.2},${ay - 3.2} ${ax - 3.2},${ay - 3.2}`
@@ -337,8 +337,8 @@ class ChanlunOverlay {
     item.line.style.display = "";
     item.line.setAttribute("x1", ax);
     item.line.setAttribute("y1", ay);
-    item.line.setAttribute("x2", s > 1 ? ax : ex);
-    item.line.setAttribute("y2", s > 1 ? ay : ey);
+    item.line.setAttribute("x2", tEdge >= 1 ? ax : cx - dx * tEdge);
+    item.line.setAttribute("y2", tEdge >= 1 ? ay : cy - dy * tEdge);
   }
 
   // 气泡拖动（pointer capture；仅平移气泡中心偏移，锚点/K线不动）
@@ -347,7 +347,12 @@ class ChanlunOverlay {
     el.addEventListener("pointerdown", (ev) => {
       ev.stopPropagation();
       ev.preventDefault();
-      el.setPointerCapture(ev.pointerId);
+      // 合成事件等场景 capture 可能抛异常，失败不阻断拖动
+      try {
+        el.setPointerCapture(ev.pointerId);
+      } catch (e) {
+        /* noop */
+      }
       el.classList.add("cl-ov-dragging");
       const base = item.off.dragged
         ? item.off
