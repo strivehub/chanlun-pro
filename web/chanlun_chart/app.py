@@ -177,6 +177,24 @@ def _get_lan_ip() -> str:
         return "127.0.0.1"
 
 
+def _display_width(text: str) -> int:
+    """计算字符串显示宽度（中日韩等全角字符按 2 列计）"""
+    import unicodedata
+
+    return sum(2 if unicodedata.east_asian_width(_ch) in ("W", "F") else 1 for _ch in text)
+
+
+def _boxed_lines(lines: list) -> list:
+    """用 +--+ 边框把多行内容框成一个整体（全角宽度对齐），返回框线后的行列表"""
+    _inner = max(_display_width(_line) for _line in lines)
+    _border = "+" + "-" * (_inner + 2) + "+"
+    _boxed = [_border]
+    for _line in lines:
+        _boxed.append("| " + _line + " " * (_inner - _display_width(_line)) + " |")
+    _boxed.append(_border)
+    return _boxed
+
+
 def _print_startup_info(host: str, port: int):
     """打印启动信息（控制台 + 写入 logs/web.log）：时间 / 主机名 / 监听地址 / 访问 URL 等"""
     import datetime
@@ -193,9 +211,8 @@ def _print_startup_info(host: str, port: int):
     _lan_ip = _get_lan_ip()
     _log_dir = fun.get_log_path()
     _lines = [
-        "=" * 60,
         "缠论 Web 服务启动成功",
-        "-" * 60,
+        "",
         f"启动时间   : {_now}",
         f"主机名     : {_hostname}  (用户: {_user})",
         f"监听地址   : {host}:{port}",
@@ -206,13 +223,14 @@ def _print_startup_info(host: str, port: int):
     _lines += [
         f"日志目录   : {_log_dir}",
         f"Python     : {platform.python_version()}",
-        "=" * 60,
     ]
-    for _line in _lines:
+    # 边框整体包裹、逐行输出（控制台与日志均为多行框显示）
+    _boxed = _boxed_lines(_lines)
+    for _line in _boxed:
         print(_line)
     # 同步写入本地日志文件（logs/web_requests.log，与请求日志同一文件）
     _log = fun.get_logger("web_requests.log")
-    _log.info("[startup] " + " | ".join(_lines[1:-1]))
+    _log.info("[startup]\n" + "\n".join(_boxed))
 
 
 if __name__ == "__main__":
