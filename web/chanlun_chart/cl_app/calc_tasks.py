@@ -13,7 +13,7 @@ import datetime
 import hashlib
 import time
 
-from chanlun import fun
+from chanlun import fun, kline_cache
 from chanlun.base import Market
 from chanlun.calc_cache import get_calc_store
 from chanlun.cl_interface import Config
@@ -67,7 +67,7 @@ class CalcTasks:
     def _fetch_klines(self, market: str, code: str, frequency: str, cl_config: dict):
         """拉取K线并做与查询路径同口径的转换，空数据返回 None"""
         ex = get_exchange(Market(market))
-        klines = ex.klines(code, frequency)
+        klines = kline_cache.klines(market, ex, code, frequency)
         if klines is None or len(klines) == 0:
             return None
         if cl_config.get("kline_type") == Config.KLINE_TYPE_HEIKIN_ASHI.value:

@@ -28,7 +28,7 @@ from flask import Flask, g, redirect, render_template, request, send_file
 from flask_login import LoginManager, UserMixin, login_required, login_user
 from tzlocal import get_localzone
 
-from chanlun import config, fun
+from chanlun import config, fun, kline_cache
 from chanlun.base import Market
 from chanlun.calc_cache import get_calc_store
 from chanlun.cl_utils import (
@@ -640,7 +640,7 @@ def create_app(test_config=None):
         ):
             # 如果开启并设置的该级别的低级别数据，获取低级别数据，并在转换成高级图表展示
             # s_time = time.time()
-            klines = ex.klines(code, frequency_low)
+            klines = kline_cache.klines(market, ex, code, frequency_low)
             # __log.info(f'{code} - {frequency_low} enable low to high get klines time : {time.time() - s_time}')
             # s_time = time.time()
             cd = web_batch_get_cl_datas(
@@ -650,7 +650,7 @@ def create_app(test_config=None):
         else:
             kchart_to_frequency = None
             # s_time = time.time()
-            klines = ex.klines(code, frequency)
+            klines = kline_cache.klines(market, ex, code, frequency)
             # __log.info(f'{code} - {frequency} get klines time : {time.time() - s_time}')
             # s_time = time.time()
             cd = web_batch_get_cl_datas(market, code, {frequency: klines}, cl_config)[0]

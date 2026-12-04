@@ -7,7 +7,7 @@ from typing import Dict, List
 from apscheduler.schedulers.background import BackgroundScheduler
 from tqdm.auto import tqdm
 
-from chanlun import fun, utils, zixuan
+from chanlun import fun, kline_cache, utils, zixuan
 from chanlun.cl_utils import query_cl_chart_config
 from chanlun.exchange import Market, get_exchange
 from chanlun.trader.online_market_datas import OnlineMarketDatas
@@ -86,7 +86,8 @@ xuangu_task_configs: Dict[str, Dict[str, object]] = {
 def process_xuangu_by_code(args):
     try:
         code, market, frequencys, task_name, opt_types = args
-        ex = get_exchange(Market(market))
+        # K线读取接入本地缓存层（klines 走缓存，其余方法透传）
+        ex = kline_cache.CachedExchange(get_exchange(Market(market)), market)
         cl_config = query_cl_chart_config(market, "----")
         task_fun = xuangu_task_configs[task_name]["task_fun"]
         mk_datas = OnlineMarketDatas(market, frequencys, ex, cl_config, use_cache=False)
