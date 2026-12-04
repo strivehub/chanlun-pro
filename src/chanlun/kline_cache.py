@@ -54,6 +54,20 @@ class KlineCache:
         self._mem_cache: dict[tuple, pd.DataFrame] = {}
         # (code, freq) -> 上次网络请求时间戳（盘中 TTL 窗口）
         self._last_fetch_ts: dict[tuple, float] = {}
+        # (code, freq) -> 收盘刷新标记：每轮非交易时段首访刷新一次，
+        # 防止非交易时段永远读到盘中写入的未完成当日 bar；盘中清除待下轮再刷
+        self._closed_refreshed: set[tuple] = set()
+        # (code, freq) -> threading.Lock：拉取回填仅锁单个 key，不同标的可并行
+        self._key_locks: dict[tuple, threading.Lock] = {}
+
+    def _key_lock(self, key: tuple) -> threading.Lock:
+        """获取 (code, freq) 级拉取锁（per-key 锁，不同标的互不阻塞）"""
+        with self._lock:
+            _lk = self._key_locks.get(key)
+            if _lk is None:
+                _lk = threading.Lock()
+                self._key_locks[key] = _lk
+            return _lk
 
     @property
     def ex_db(self):
@@ -73,6 +87,7 @@ class KlineCache:
         with self._lock:
             self._mem_cache.pop((code, frequency), None)
             self._last_fetch_ts.pop((code, frequency), None)
+            self._closed_refreshed.discard((code, frequency))
             if self.market in config.KLINE_CACHE_MARKETS and not _is_minute_freq(
                 frequency
             ):
@@ -181,9 +196,13 @@ class KlineCache:
     def _fetch_and_cache(
         self, ex, code: str, frequency: str, args, is_minute: bool
     ) -> pd.DataFrame | None:
-        """拉取上游并回填缓存（锁内双重检查 TTL，防止并发重复拉取）"""
-        with self._lock:
-            _key = (code, frequency)
+        """
+        拉取上游并回填缓存。
+        持 (code, freq) 级锁而非市场级锁：同一 key 双重检查 TTL 防并发重复拉取，
+        不同标的之间完全并行（原先市场级锁会把慢上游的不同标的串成请求雪崩）。
+        """
+        _key = (code, frequency)
+        with self._key_lock(_key):
             _last_ts = self._last_fetch_ts.get(_key)
             if (
                 _last_ts is not None
@@ -256,21 +275,37 @@ class KlineCache:
             return ex.klines(code, frequency, start_date, end_date, args)
 
         _is_minute = _is_minute_freq(frequency)
+        _key = (code, frequency)
         _trading = None
         try:
             _trading = ex.now_trading()
         except Exception:  # noqa: BLE001
             _trading = None
 
-        # 非交易时段：本地有数据则零网络请求
+        if _trading is True:
+            # 盘中：清除收盘刷新标记（下轮非交易时段收盘后需重新刷新一次）
+            self._closed_refreshed.discard(_key)
+
+        # 非交易时段：本轮收盘后首访拉一次上游刷新（把盘中写入的未完成
+        # 当日 bar 刷成收盘终值），之后零网络请求直读本地
         if _trading is False:
             _k = self._read_local(code, frequency, _is_minute)
             if _k is not None:
+                if _key in self._closed_refreshed:
+                    return _k
+                _fresh = self._fetch_and_cache(
+                    ex, code, frequency, args, _is_minute
+                )
+                if _fresh is not None and len(_fresh) > 0:
+                    self._closed_refreshed.add(_key)
+                    return _fresh
                 return _k
-            return self._fetch_and_cache(ex, code, frequency, args, _is_minute)
+            _fresh = self._fetch_and_cache(ex, code, frequency, args, _is_minute)
+            if _fresh is not None and len(_fresh) > 0:
+                self._closed_refreshed.add(_key)
+            return _fresh
 
         # 盘中：TTL 窗口内直接读本地（未设置 TTL 或已过期则拉上游回填）
-        _key = (code, frequency)
         _last_ts = self._last_fetch_ts.get(_key)
         if (
             _last_ts is not None
