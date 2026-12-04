@@ -64,6 +64,107 @@ except Exception as e:
     if is_wpf_launcher is False:
         input("出现异常，按回车键退出")
 
+def _free_web_port(port: int):
+    """
+    启动前端口检查（参照 tick-stock-panel dev.ps1 的 Free-Port）：
+    发现端口已被监听（多为上一次启动的服务进程还在运行），kill 后再启动，
+    避免重复启动时报 WinError 10048（端口只允许使用一次）。
+    """
+    import os
+    import subprocess
+    import time as _t
+
+    _pids = _listening_pids(port)
+    _pids = {_p for _p in _pids if _p > 0 and _p != os.getpid()}
+    if not _pids:
+        return
+
+    # 获取进程名用于日志（进程已死仅剩内核僵尸 socket 时记 unknown）
+    _alive = set()
+    for _p in _pids:
+        _name = "unknown"
+        try:
+            import psutil
+
+            _name = psutil.Process(_p).name()
+        except Exception:  # noqa: BLE001 psutil 未装或进程已死
+            pass
+        _alive.add((_p, _name))
+
+    _msg = (
+        f"检测到端口 {port} 已被占用（可能为上次启动的服务进程仍在运行），"
+        f"自动结束进程: "
+        + ", ".join(f"PID {_p} ({_n})" for _p, _n in sorted(_alive))
+    )
+    print(_msg)
+    try:
+        fun.get_logger("web_requests.log").info("[startup] " + _msg)
+    except Exception:  # noqa: BLE001
+        pass
+
+    # taskkill /F /T 连同子进程树一并结束（只杀单个进程会留子进程占着 socket）
+    for _p, _ in _alive:
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(_p)],
+                capture_output=True,
+                timeout=10,
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+    # 等待内核释放端口（最多 5 秒）；仍未释放多为僵尸 socket，继续尝试启动
+    for _ in range(10):
+        if not _listening_pids(port):
+            print(f"端口 {port} 已释放，继续启动新进程...")
+            return
+        _t.sleep(0.5)
+    print(
+        f"警告：端口 {port} 仍被占用（可能为已死进程的僵尸 socket），"
+        f"继续尝试启动，若失败请检查: netstat -ano | findstr :{port}"
+    )
+
+
+def _listening_pids(port: int) -> set:
+    """获取监听指定端口的 PID 集合（优先 psutil，未安装则解析 netstat）"""
+    import subprocess
+
+    try:
+        import psutil
+
+        return {
+            _c.pid
+            for _c in psutil.net_connections(kind="tcp")
+            if _c.status == psutil.CONN_LISTEN
+            and _c.laddr is not None
+            and _c.laddr.port == port
+            and _c.pid
+        }
+    except ImportError:
+        try:
+            _out = subprocess.run(
+                ["netstat", "-ano", "-p", "tcp"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            ).stdout
+            _pids = set()
+            for _line in _out.splitlines():
+                _cols = _line.split()
+                if (
+                    len(_cols) >= 5
+                    and _cols[0] == "TCP"
+                    and _cols[3] == "LISTENING"
+                    and _cols[1].endswith(f":{port}")
+                ):
+                    _pids.add(int(_cols[4]))
+            return _pids
+        except Exception:  # noqa: BLE001 兜底路径失败不阻断启动
+            return set()
+    except Exception:  # noqa: BLE001 psutil 调用异常不阻断启动
+        return set()
+
+
 def _get_lan_ip() -> str:
     """获取本机局域网 IP（UDP connect 不实际发包，无网络也能返回）"""
     import socket
@@ -125,6 +226,9 @@ if __name__ == "__main__":
         pass
 
     try:
+        # 启动前检查端口占用：已有服务进程在运行则先结束并打日志，再启动新进程
+        _free_web_port(9900)
+
         app = create_app()
 
         s = HTTPServer(WSGIContainer(app, executor=ThreadPoolExecutor(10)))
