@@ -28,6 +28,17 @@ var ZiXuan = (function () {
   ];
   var zx_cols_storage_key = "zx_tick_visible_cols";
 
+  // ===================== 分组颜色 =====================
+  // 分组预设备选色板（与股票颜色体系一致）；空串 = 清除颜色
+  var zx_group_colors = [
+    "#ff5722", // 红
+    "#ffb800", // 橙
+    "#16baaa", // 绿
+    "#1e9fff", // 蓝
+    "#a233c6", // 紫
+    "#778899", // 灰
+  ];
+
   // 读取当前显示的列 key 列表（从未设置过则返回默认列）
   function get_visible_cols() {
     try {
@@ -727,12 +738,35 @@ var ZiXuan = (function () {
         success: function (res) {
           let zixuan_groups = $("#zixuan_groups");
           $(zixuan_groups).empty();
+          // 组名 -> 颜色映射（用于渲染后给下拉选项着色）
+          var colorMap = {};
           layui.each(res, function (i, r) {
+            if (r.color) colorMap[r.name] = r.color;
             $(zixuan_groups).append(
               "<option value='" + r.name + "'>" + r.name + "</option>"
             );
           });
           layui.form.render($(zixuan_groups));
+          // layui select 的 dd 为纯文本渲染，form.render 后需后处理注入着色 span：
+          // 标题输入框取值走 dd 的 text()（自动剥离 HTML 标签），选中后仍只显示组名
+          var applyGroupColors = function () {
+            $(zixuan_groups)
+              .siblings("div.layui-form-select")
+              .find("dl dd")
+              .each(function () {
+                var _v = $(this).attr("lay-value");
+                if (_v && colorMap[_v]) {
+                  $(this).html(
+                    "<span style='color:" +
+                      colorMap[_v] +
+                      ";'>" +
+                      _v +
+                      "</span>"
+                  );
+                }
+              });
+          };
+          applyGroupColors();
           if (first_load) {
             // 首次加载：模拟点击第一个选项，触发默认选中逻辑
             $(zixuan_groups)
@@ -744,6 +778,7 @@ var ZiXuan = (function () {
             // 联动刷新：保持当前选中组（被删除则回落到第一组，不触发选中变化事件，由调用方自行刷新列表）
             $(zixuan_groups).val(ZiXuan.zx_group);
             layui.form.render($(zixuan_groups));
+            applyGroupColors();
           }
         },
       });
@@ -909,10 +944,33 @@ var ZiXuan = (function () {
                 return;
               }
               var isDefault = g.name === "我的关注";
+              // 是否为第一个/最后一个真实分组（控制 ↑↓ 边界禁用）
+              var isFirst =
+                i === 1; /* groups[0] 固定为虚拟分组"全部" */
+              var isLast =
+                i ===
+                groups.length - 1;
+              // 组名带颜色显示（未设色则默认色）
+              var nameStyle = g.color ? " style='color:" + g.color + ";'" : "";
+              var nameHtml =
+                "<span" + nameStyle + ">" + g.name + "</span>";
               rows +=
                 "<tr><td style='padding:5px 8px;'>" +
-                g.name +
+                nameHtml +
                 "</td><td style='padding:5px 8px;text-align:right;white-space:nowrap;'>" +
+                "<button class='layui-btn layui-btn-xs layui-btn-primary' data-act='up' data-group='" +
+                g.name +
+                "'" +
+                (isFirst ? " disabled" : "") +
+                ">↑</button> " +
+                "<button class='layui-btn layui-btn-xs layui-btn-primary' data-act='down' data-group='" +
+                g.name +
+                "'" +
+                (isLast ? " disabled" : "") +
+                ">↓</button> " +
+                "<button class='layui-btn layui-btn-xs' data-act='color' data-group='" +
+                g.name +
+                "'>颜色</button> " +
                 (isDefault
                   ? ""
                   : "<button class='layui-btn layui-btn-xs' data-act='rename' data-group='" +
@@ -1008,7 +1066,75 @@ var ZiXuan = (function () {
           .on("click", "button[data-act]", function () {
             var act = $(this).data("act");
             var gname = $(this).data("group");
-            if (act === "rename") {
+            if (act === "up" || act === "down") {
+              // 上移/下移分组（调整下拉显示顺序）
+              $.ajax({
+                type: "POST",
+                url: "/opt_zixuan_group/" + market,
+                data: {
+                  opt: "MOVE",
+                  zx_group: gname,
+                  direction: act,
+                },
+                dataType: "json",
+                success: function (res) {
+                  if (res["ok"]) {
+                    afterOpt();
+                  } else {
+                    layer.msg("移动失败");
+                  }
+                },
+              });
+            } else if (act === "color") {
+              // 打开颜色选择浮层（预设色板 + 清除颜色）
+              var swatches = "";
+              layui.each(zx_group_colors, function (ci, c) {
+                swatches +=
+                  "<span class='zx-gc-swatch' data-color='" +
+                  c +
+                  "' style='display:inline-block;width:22px;height:22px;margin:3px;cursor:pointer;background:" +
+                  c +
+                  ";border-radius:3px;vertical-align:middle;'></span>";
+              });
+              var panel =
+                "<div style='padding:6px;'>" +
+                swatches +
+                "<span class='zx-gc-swatch' data-color='' style='display:inline-block;width:44px;height:22px;margin:3px;cursor:pointer;border:1px dashed #999;border-radius:3px;color:#999;font-size:12px;text-align:center;line-height:22px;vertical-align:middle;'>清除</span></div>";
+              var tipIndex = layer.tips(panel, this, {
+                tips: [1, "#fff"],
+                time: 0,
+                skin: "zx-gc-tips",
+              });
+              $("#layui-layer" + tipIndex)
+                .off("click", ".zx-gc-swatch")
+                .on("click", ".zx-gc-swatch", function () {
+                  var color = $(this).data("color") || "";
+                  layer.close(tipIndex);
+                  $.ajax({
+                    type: "POST",
+                    url: "/opt_zixuan_group/" + market,
+                    data: {
+                      opt: "COLOR",
+                      zx_group: gname,
+                      zx_color: color,
+                    },
+                    dataType: "json",
+                    success: function (res) {
+                      if (res["ok"]) {
+                        afterOpt();
+                      } else {
+                        layer.msg("设置颜色失败");
+                      }
+                    },
+                  });
+                });
+              // 点击浮层外部时关闭（setTimeout 避开"颜色"按钮自身冒泡到 document 立即关闭）
+              setTimeout(function () {
+                $(document).one("click", function () {
+                  layer.close(tipIndex);
+                });
+              }, 0);
+            } else if (act === "rename") {
               layer.prompt(
                 { title: "将分组改名为：", value: gname },
                 function (value, index) {

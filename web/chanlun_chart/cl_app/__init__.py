@@ -1099,6 +1099,14 @@ def create_app(test_config=None):
             # 重命名分组（同步更新组内股票与引用该组的警报任务配置）
             new_group = request.form["new_group"]
             return {"ok": zx.rename_zx_group(zx_group, new_group)}
+        elif opt == "COLOR":
+            # 设置分组颜色（仅影响组名显示）
+            zx_color = request.form.get("zx_color", "")
+            return {"ok": zx.set_zx_group_color(zx_group, zx_color)}
+        elif opt == "MOVE":
+            # 上移/下移分组（调整显示顺序）
+            direction = request.form.get("direction", "")
+            return {"ok": zx.move_zx_group(zx_group, direction)}
         else:
             return {"ok": zx.add_zx_group(zx_group)}
 

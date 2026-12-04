@@ -23,7 +23,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.mysql import insert
-from sqlalchemy.orm import declarative_base, sessionmaker
+from sqlalchemy.orm import Session, declarative_base, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from chanlun import config, fun
@@ -177,6 +177,65 @@ def migrate_backtest_task_schema(engine) -> list:
     return executed
 
 
+# cl_zixuan_groups 分组增强列（MySQL / SQLite 分别给出 DDL）
+_ZX_GROUP_EXT_COLUMNS = ("zx_color", "zx_sort")
+_MYSQL_ZX_GROUP_EXT_DDL = {
+    "zx_color": (
+        "ALTER TABLE `cl_zixuan_groups` ADD COLUMN `zx_color` VARCHAR(20) "
+        "NOT NULL DEFAULT '' COMMENT '分组颜色'"
+    ),
+    "zx_sort": (
+        "ALTER TABLE `cl_zixuan_groups` ADD COLUMN `zx_sort` INT "
+        "NOT NULL DEFAULT 0 COMMENT '显示顺序'"
+    ),
+}
+_SQLITE_ZX_GROUP_EXT_DDL = {
+    "zx_color": (
+        "ALTER TABLE cl_zixuan_groups ADD COLUMN zx_color VARCHAR(20) "
+        "NOT NULL DEFAULT ''"
+    ),
+    "zx_sort": (
+        "ALTER TABLE cl_zixuan_groups ADD COLUMN zx_sort INTEGER NOT NULL DEFAULT 0"
+    ),
+}
+
+
+def migrate_zx_group_schema(engine) -> list:
+    """幂等补齐 cl_zixuan_groups 的分组颜色/排序列，返回本次实际执行的列名。
+
+    create_all 不会为已存在的表补列，因此这里检查现有列后按需 ALTER。
+    补列后对 zx_sort 全为默认值的存量行按 add_dt 顺序回填 1..n（仅一次），
+    使 MOVE 交换排序值的语义成立。MySQL 与 SQLite 均可重复执行。
+    """
+    inspector = inspect(engine)
+    if not inspector.has_table("cl_zixuan_groups"):
+        return []
+
+    existing = {col["name"] for col in inspector.get_columns("cl_zixuan_groups")}
+    if engine.dialect.name == "mysql":
+        ddl_map = _MYSQL_ZX_GROUP_EXT_DDL
+    else:
+        ddl_map = _SQLITE_ZX_GROUP_EXT_DDL
+
+    executed = []
+    with engine.begin() as conn:
+        for column_name in _ZX_GROUP_EXT_COLUMNS:
+            if column_name in existing:
+                continue
+            conn.execute(text(ddl_map[column_name]))
+            executed.append(column_name)
+
+    # 回填排序值：所有组的 zx_sort 均为默认 0 时，按 add_dt 顺序赋 1..n
+    # （新增组时会显式分配递增值，因此只需在迁移刚补列后执行一次）
+    with Session(bind=engine) as session:
+        rows = session.query(TableByZxGroup).order_by(TableByZxGroup.add_dt.asc()).all()
+        if rows and all(_r.zx_sort == 0 for _r in rows):
+            for _i, _r in enumerate(rows, start=1):
+                _r.zx_sort = _i
+            session.commit()
+    return executed
+
+
 class TableByCache(Base):
     # 各种乱七八杂的信息
     __tablename__ = "cl_cache"
@@ -198,6 +257,8 @@ class TableByZxGroup(Base):
     market = Column(String(20), primary_key=True, comment="市场")
     zx_group = Column(String(20), primary_key=True, comment="自选组名称")
     add_dt = Column(DateTime, comment="添加时间")
+    zx_color = Column(String(20), default="", comment="分组颜色")
+    zx_sort = Column(Integer, default=0, comment="显示顺序")
     # 添加配置设置编码
     __table_args__ = {"mysql_collate": "utf8mb4_general_ci"}
 
@@ -613,6 +674,8 @@ class DB:
         migrate_tv_storage_schema(self.engine)
         # cl_backtest_tasks 历史表幂等补齐风控配置列
         migrate_backtest_task_schema(self.engine)
+        # cl_zixuan_groups 历史表幂等补齐分组颜色/排序列
+        migrate_zx_group_schema(self.engine)
 
         self.__cache_tables = {}
 
@@ -870,24 +933,33 @@ class DB:
 
     def zx_get_groups(self, market: str) -> list[TableByZxGroup]:
         """
-        获取自选分组
+        获取自选分组（按显示顺序，其次按添加时间）
         """
         with self.Session() as session:
             return (
                 session.query(TableByZxGroup)
                 .filter(TableByZxGroup.market == market)
-                .order_by(TableByZxGroup.add_dt.asc())
+                .order_by(TableByZxGroup.zx_sort.asc(), TableByZxGroup.add_dt.asc())
                 .all()
             )
 
     def zx_add_group(self, market: str, zx_group: str) -> bool:
         """
-        添加自选分组
+        添加自选分组（排序值追加到末尾）
         """
         with self.Session() as session:
+            max_sort = (
+                session.query(func.max(TableByZxGroup.zx_sort))
+                .filter(TableByZxGroup.market == market)
+                .scalar()
+            )
             session.add(
                 TableByZxGroup(
-                    market=market, zx_group=zx_group, add_dt=datetime.datetime.now()
+                    market=market,
+                    zx_group=zx_group,
+                    add_dt=datetime.datetime.now(),
+                    zx_color="",
+                    zx_sort=(max_sort or 0) + 1,
                 )
             )
             session.commit()
@@ -923,6 +995,54 @@ class DB:
                 TableByAlertTask.market == market,
                 TableByAlertTask.zx_group == zx_group,
             ).update({TableByAlertTask.zx_group: new_group})
+            session.commit()
+
+        return True
+
+    def zx_update_group_color(self, market: str, zx_group: str, color: str) -> bool:
+        """
+        更新自选分组颜色
+        """
+        with self.Session() as session:
+            session.query(TableByZxGroup).filter(
+                TableByZxGroup.market == market,
+                TableByZxGroup.zx_group == zx_group,
+            ).update({TableByZxGroup.zx_color: color or ""})
+            session.commit()
+
+        return True
+
+    def zx_move_group(self, market: str, zx_group: str, direction: str) -> bool:
+        """
+        上移/下移自选分组：与相邻分组交换显示顺序值（zx_sort）
+
+        direction: "up" 上移一位 / "down" 下移一位；已在顶端/底端时不动返回 True
+        """
+        with self.Session() as session:
+            rows = (
+                session.query(TableByZxGroup)
+                .filter(TableByZxGroup.market == market)
+                .order_by(TableByZxGroup.zx_sort.asc(), TableByZxGroup.add_dt.asc())
+                .all()
+            )
+            idx = next(
+                (_i for _i, _r in enumerate(rows) if _r.zx_group == zx_group), None
+            )
+            if idx is None:
+                return False
+            if direction == "up" and idx == 0:
+                return True
+            if direction == "down" and idx == len(rows) - 1:
+                return True
+            other_idx = idx - 1 if direction == "up" else idx + 1
+            rows[idx].zx_sort, rows[other_idx].zx_sort = (
+                rows[other_idx].zx_sort,
+                rows[idx].zx_sort,
+            )
+            # 交换后若两行 sort 值相等（历史数据异常），重排整个市场分组保证顺序稳定
+            if rows[idx].zx_sort == rows[other_idx].zx_sort:
+                for _i, _r in enumerate(rows, start=1):
+                    _r.zx_sort = _i
             session.commit()
 
         return True

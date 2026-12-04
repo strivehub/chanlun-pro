@@ -27,8 +27,9 @@ class ZiXuan:
         if len(zx_groups) == 0:
             db.zx_add_group(self.market_type, "我的关注")
             zx_groups = db.zx_get_groups(self.market_type)
-        return [{"name": ZX_GROUP_ALL}] + [
-            {"name": _g.zx_group} for _g in zx_groups
+        # 虚拟分组"全部"固定首位、无颜色
+        return [{"name": ZX_GROUP_ALL, "color": ""}] + [
+            {"name": _g.zx_group, "color": _g.zx_color or ""} for _g in zx_groups
         ]
 
     def add_zx_group(self, zx_group_name):
@@ -63,6 +64,34 @@ class ZiXuan:
         if new_zx_group_name in [_z["name"] for _z in self.zixuan_list]:
             return False
         db.zx_rename_group(self.market_type, zx_group_name, new_zx_group_name)
+        self.zixuan_list = self.get_zx_groups()
+        self.zx_names = [_zx["name"] for _zx in self.zixuan_list]
+        return True
+
+    def set_zx_group_color(self, zx_group_name, color):
+        """
+        设置自选分组颜色（仅影响组名显示；虚拟分组"全部"不允许设置）
+        """
+        if zx_group_name in [ZX_GROUP_ALL]:
+            return False
+        if zx_group_name not in self.zx_names:
+            return False
+        db.zx_update_group_color(self.market_type, zx_group_name, color or "")
+        self.zixuan_list = self.get_zx_groups()
+        return True
+
+    def move_zx_group(self, zx_group_name, direction):
+        """
+        上移/下移自选分组（调整显示顺序；虚拟分组"全部"不允许移动）
+        direction: "up" / "down"
+        """
+        if zx_group_name in [ZX_GROUP_ALL]:
+            return False
+        if zx_group_name not in self.zx_names:
+            return False
+        if direction not in ["up", "down"]:
+            return False
+        db.zx_move_group(self.market_type, zx_group_name, direction)
         self.zixuan_list = self.get_zx_groups()
         self.zx_names = [_zx["name"] for _zx in self.zixuan_list]
         return True
