@@ -16,7 +16,7 @@ from lark_oapi.api.im.v1 import (
 )
 from playwright.sync_api import sync_playwright
 
-from chanlun import config, fun, kcharts
+from chanlun import config, fun, kcharts, kline_cache
 from chanlun.backtesting.base import Strategy
 from chanlun.cl_interface import ICL
 from chanlun.cl_utils import bi_td, web_batch_get_cl_datas
@@ -77,7 +77,7 @@ def monitoring_code(
 
     ex = get_exchange(Market(market))
 
-    klines = {f: ex.klines(code, f) for f in frequencys}
+    klines = {f: kline_cache.klines(market, ex, code, f) for f in frequencys}
     cl_datas: List[ICL] = web_batch_get_cl_datas(market, code, klines, cl_config)
 
     jh_cl_msgs = []  # 这里保存缠论触发的机会信息

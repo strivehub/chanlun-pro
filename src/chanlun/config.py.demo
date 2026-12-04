@@ -65,6 +65,16 @@ PROXY_TUNNEL_HOST = ""  # 显式代理地址；留空自动读取系统代理（
 PROXY_TUNNEL_PORT = 0
 PROXY_TUNNEL_PORTS = [7709, 7711, 7727, 10030]  # 参与直连探测、按需走隧道的行情端口
 
+# ===================== K线本地缓存层（kline_cache.py 读时回填） =====================
+# 开关：将 WEB图表/监控/缠论计算锚点/选股任务 的"取最新K线"请求接入本地缓存
+# 效果：非交易时段零网络请求直接读本地；盘中按 TTL 秒窗口去重网络请求
+# 说明：日/周/月/年线走数据库缓存（与回测 kline_sync 共用 a_klines_* 表）；
+#       分钟线因不同数据源的 bar 时间标签规则不同（bar起始 vs bar结束），
+#       为避免跨源混写产生同日重复K线，走进程内存缓存（重启后首次请求重新拉取一次）
+KLINE_CACHE_ENABLE = True
+KLINE_CACHE_MARKETS = ["a"]  # 接入缓存的市场
+KLINE_CACHE_INTRADAY_TTL = 30  # 盘中同一 (code, frequency) 相邻两次网络请求的最小间隔（秒）
+
 
 # 通达信目录（例如 C:/new_tdx），用于获取行业与概念信息，留空则使用 exchange/stocks_bkgn.json 进行获取
 TDX_PATH = ''
