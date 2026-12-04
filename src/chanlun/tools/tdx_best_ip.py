@@ -3,6 +3,7 @@
 
 import datetime
 
+from pytdx.errors import TdxConnectionError
 from pytdx.exhq import TdxExHq_API
 from pytdx.hq import TdxHq_API
 
@@ -225,6 +226,17 @@ def select_best_ip(_type="stock"):
 
     # 按照ping值从小大大排序
     results = [x[1] for x in sorted(results, key=lambda x: x[0])]
+
+    if len(results) == 0:
+        # 全部候选探测失败：多为网络/代理不可用（如 MWG 网关 407 认证过期），
+        # 抛出明确异常而不是裸 IndexError(results[0])，避免误导排查方向
+        print(
+            f"通达信最优IP探测失败：{len(ip_list)} 个候选 IP 全部不可达"
+            "（检查网络/代理，如 MWG 网关认证是否过期）"
+        )
+        raise TdxConnectionError(
+            f"tdx best ip: all {len(ip_list)} candidates unreachable"
+        )
 
     return results[0]
 

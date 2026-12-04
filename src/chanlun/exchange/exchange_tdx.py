@@ -54,9 +54,18 @@ class ExchangeTDX(Exchange):
 
     def reset_tdx_ip(self):
         """
-        重新选择tdx最优ip，并返回
+        重新选择tdx最优ip，并返回。
+        探测失败（网络/代理不可用，如 MWG 网关 407）时保留现有 IP 不动：
+        原先失败会把 connect_info 置换逻辑打断甚至抛裸 IndexError，
+        现在保留原 IP，网络恢复后无需重启服务即可继续使用。
         """
-        connect_info = best_ip.select_best_ip("stock")
+        try:
+            connect_info = best_ip.select_best_ip("stock")
+        except Exception as e:  # noqa: BLE001
+            if getattr(self, "connect_info", None) is not None:
+                print(f"通达信重新选优 IP 失败，保留现有 IP 继续：{e!s}")
+                return self.connect_info
+            raise
         connect_info = {"ip": connect_info["ip"], "port": int(connect_info["port"])}
         db.cache_set("tdx_connect_ip", connect_info)
         self.connect_info = connect_info
