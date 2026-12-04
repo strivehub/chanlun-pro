@@ -984,10 +984,53 @@ def create_app(test_config=None):
         stock_ticks = ex.ticks(codes)
         try:
             now_trading = ex.now_trading()
-            res_ticks = [
-                {"code": _c, "price": _t.last, "rate": round(float(_t.rate), 2)}
-                for _c, _t in stock_ticks.items()
-            ]
+            # 股本信息（仅支持的数据源，当前为 TDX A股）：用于换手率/市值计算
+            stocks_size = {}
+            if market == "a" and hasattr(ex, "stocks_size"):
+                try:
+                    stocks_size = ex.stocks_size(list(stock_ticks.keys()))
+                except Exception:  # noqa: BLE001 股本获取失败不影响基础行情
+                    stocks_size = {}
+            res_ticks = []
+            for _c, _t in stock_ticks.items():
+                _size = stocks_size.get(_c) or {}
+                _ltgb = _size.get("ltgb") or 0
+                _zgb = _size.get("zgb") or 0
+                # 换手率 % = 成交量(手)x100 / 流通股本(股) x 100
+                _hsl = (
+                    round(_t.volume * 100 / _ltgb * 100, 2)
+                    if _ltgb > 0 and _t.volume > 0
+                    else None
+                )
+                res_ticks.append(
+                    {
+                        "code": _c,
+                        "price": _t.last,
+                        "rate": round(float(_t.rate), 2),
+                        "open": _t.open,
+                        "high": _t.high,
+                        "low": _t.low,
+                        # 振幅 % = (最高-最低) / 昨收
+                        "zf": (
+                            round((_t.high - _t.low) / _t.last_close * 100, 2)
+                            if _t.last_close > 0
+                            else None
+                        ),
+                        "volume": _t.volume,  # 手
+                        "amount": _t.amount,  # 元
+                        "hsl": _hsl,
+                        "zsz": (
+                            round(_zgb * _t.last / 100000000, 2)
+                            if _zgb > 0 and _t.last > 0
+                            else None
+                        ),  # 总市值（亿）
+                        "ltsz": (
+                            round(_ltgb * _t.last / 100000000, 2)
+                            if _ltgb > 0 and _t.last > 0
+                            else None
+                        ),  # 流通市值（亿）
+                    }
+                )
             return {"now_trading": now_trading, "ticks": res_ticks}
         except Exception:
             traceback.print_exc()
@@ -1007,6 +1050,21 @@ def create_app(test_config=None):
     def get_zixuan_stocks(market, group_name):
         zx = ZiXuan(market)
         stock_list = zx.zx_stocks(group_name)
+        # 附加所属板块信息（本地板块数据查询，零网络请求；不支持的市场返回空）
+        try:
+            ex = get_exchange(Market(market))
+            for _s in stock_list:
+                try:
+                    _bkgn = ex.stock_owner_plate(_s["code"])
+                    _s["bkgn"] = [
+                        _b["name"]
+                        for _b in (_bkgn or {}).get("HY", [])[:6]
+                        + (_bkgn or {}).get("GN", [])[:6]
+                    ]
+                except Exception:  # noqa: BLE001 单只失败置空
+                    _s["bkgn"] = []
+        except Exception:  # noqa: BLE001 板块不支持时不附加
+            pass
         return {"code": 0, "msg": "", "count": len(stock_list), "data": stock_list}
 
     @app.route("/get_stock_zixuan/<market>/<code>")

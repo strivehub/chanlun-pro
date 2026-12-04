@@ -20,6 +20,12 @@ class Tick:
     open: float
     volume: float
     rate: float = 0
+    # 扩展行情字段（各行情源按能力填充，前端缺数据显示 "-"）
+    amount: float = 0  # 成交额（元）
+    cur_vol: float = 0  # 现手（股）
+    s_vol: float = 0  # 内盘（股）
+    b_vol: float = 0  # 外盘（股）
+    last_close: float = 0  # 昨收
 
 
 class Exchange(ABC):

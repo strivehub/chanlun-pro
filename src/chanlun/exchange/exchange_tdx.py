@@ -496,9 +496,79 @@ class ExchangeTDX(Exchange):
                         if _q["price"] != 0
                         else 0
                     ),
+                    amount=_q.get("amount", 0),
+                    cur_vol=_q.get("cur_vol", 0),
+                    s_vol=_q.get("s_vol", 0),
+                    b_vol=_q.get("b_vol", 0),
+                    last_close=_q.get("last_close", 0),
                 )
 
         return ticks
+
+    def stocks_size(self, codes: list) -> dict:
+        """
+        批量获取股票股本信息（用于计算换手率/市值）。
+
+        股本数据来自 TDX get_finance_info（单位：股，pytdx 已 x10000），
+        基本不随行情变化，做日级缓存（内存 + 数据目录 JSON 持久化），
+        当日首次调用的每只股票一次网络请求，之后零请求。
+        返回 {code: {"ltgb": 流通股本, "zgb": 总股本}}；获取失败的代码不在返回中。
+        """
+        import datetime
+        import json
+
+        from chanlun import config as _cl_config
+
+        _today = datetime.date.today().isoformat()
+        _cache_file = _cl_config.get_data_path() / "tdx_stocks_size_cache.json"
+        _cache = getattr(self, "_stocks_size_cache", None)
+        if _cache is None:
+            _cache = {}
+            if _cache_file is not None and _cache_file.exists():
+                try:
+                    _cache = json.loads(_cache_file.read_text(encoding="utf-8"))
+                except Exception:  # noqa: BLE001 缓存损坏忽略重建
+                    _cache = {}
+            self._stocks_size_cache = _cache
+
+        _need = [
+            _c
+            for _c in codes
+            if not (_cache.get(_c, {}).get("date") == _today
+                    and _cache[_c].get("ltgb"))
+        ]
+        if _need:
+            client = TdxHq_API(raise_exception=True, auto_retry=True)
+            with client.connect(self.connect_info["ip"], self.connect_info["port"]):
+                for _c in _need:
+                    _m, _cc, _ = self.to_tdx_code(_c)
+                    if _m is None:
+                        continue
+                    try:
+                        _f = client.get_finance_info(_m, _cc)
+                    except Exception as e:  # noqa: BLE001 单只失败不影响整体
+                        print(f"获取股本信息失败 {_c}: {e}")
+                        continue
+                    if not _f or not _f.get("liutongguben"):
+                        continue
+                    _cache[_c] = {
+                        "date": _today,
+                        "ltgb": float(_f["liutongguben"]),
+                        "zgb": float(_f.get("zongguben") or 0),
+                    }
+            if _cache_file is not None:
+                try:
+                    _cache_file.write_text(
+                        json.dumps(_cache, ensure_ascii=False), encoding="utf-8"
+                    )
+                except Exception:  # noqa: BLE001 持久化失败仅影响下次冷启动速度
+                    pass
+
+        return {
+            _c: {"ltgb": _cache[_c]["ltgb"], "zgb": _cache[_c].get("zgb", 0)}
+            for _c in codes
+            if _cache.get(_c, {}).get("date") == _today
+        }
 
     def now_trading(self):
         """

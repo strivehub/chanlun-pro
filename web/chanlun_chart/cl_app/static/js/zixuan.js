@@ -3,6 +3,66 @@ var ZiXuan = (function () {
   // 添加自选下拉菜单的数据缓存，避免下拉菜单渲染时数据尚未返回导致显示“暂无数据”
   var zixuan_opts_data = [];
 
+  // ===================== 自选列表可配置数据列 =====================
+  // key 与 /ticks 返回字段对齐（bkgn 为 /get_zixuan_stocks 返回的静态板块数据）
+  // def:true 为默认显示列；其余列通过 "☰列" 按钮勾选后显示（localStorage 持久化）
+  var tick_cols = [
+    { key: "price", title: "现价", def: true, width: 60 },
+    { key: "rate", title: "涨跌幅", def: true, width: 66, signColor: true },
+    {
+      key: "hsl",
+      title: "换手率",
+      def: true,
+      width: 62,
+      suffix: "%",
+    },
+    { key: "zf", title: "振幅", width: 56, suffix: "%" },
+    { key: "open", title: "今开", width: 56 },
+    { key: "high", title: "最高", width: 56 },
+    { key: "low", title: "最低", width: 56 },
+    { key: "volume", title: "成交量", width: 74, fmt: "volume" },
+    { key: "amount", title: "成交额", width: 66, fmt: "amount" },
+    { key: "zsz", title: "总市值", width: 64, suffix: "亿" },
+    { key: "ltsz", title: "流通市值", width: 70, suffix: "亿" },
+    { key: "bkgn", title: "所属板块", width: 150, static: true },
+  ];
+  var zx_cols_storage_key = "zx_tick_visible_cols";
+
+  // 读取当前显示的列 key 列表（从未设置过则返回默认列）
+  function get_visible_cols() {
+    try {
+      var saved = JSON.parse(localStorage.getItem(zx_cols_storage_key));
+      if (saved && Array.isArray(saved) && saved.length > 0) {
+        // 过滤掉已下线的列 key，保持配置向后兼容
+        var valid = saved.filter(function (k) {
+          return tick_cols.some(function (c) {
+            return c.key === k;
+          });
+        });
+        if (valid.length > 0) return valid;
+      }
+    } catch (e) {}
+    return tick_cols.filter((c) => c.def).map((c) => c.key);
+  }
+
+  // 数据列数值格式化（key 对应 /ticks 字段）
+  function fmt_tick_value(col, v) {
+    if (v === null || v === undefined || isNaN(v)) return "-";
+    if (col.fmt === "volume") {
+      // 成交量：手 → 万手
+      return v >= 10000
+        ? (v / 10000).toFixed(2) + "万手"
+        : v + "手";
+    }
+    if (col.fmt === "amount") {
+      // 成交额：元 → 亿 / 万
+      return v >= 100000000
+        ? (v / 100000000).toFixed(2) + "亿"
+        : (v / 10000).toFixed(0) + "万";
+    }
+    return v + (col.suffix || "");
+  }
+
   return {
     render_zixuan_opts: function () {
       $.ajax({
@@ -43,51 +103,58 @@ var ZiXuan = (function () {
       });
     },
     stocks_update_rate: function () {
-      // 更新展示的股票列表涨跌幅
+      // 更新自选列表所有 /ticks 驱动的数据列（现价/涨跌幅/换手率等可见列）
       let codes = [];
-      $(".code_rate").each(function () {
-        codes.push($(this).data("code"));
+      $(".zx-tick-cell").each(function () {
+        let c = $(this).data("code");
+        if (!codes.includes(c)) codes.push(c);
       });
       if (codes.length === 0) {
         console.log("没有自选股票");
         return true;
       }
-      layui.use(["laytpl"], function () {
-        var laytpl = layui.laytpl;
-        var rate_show_tpl = laytpl(
-          "<div style='color:{{= d.color }}' class='code_rate' data-code='{{= d.code }}'><div style='color:{{= d.color }}' class='layui-font-14'>{{= d.rate }}%</div><div class='layui-font-12'>{{= d.price }}</div><div>"
-        );
-        $.ajax({
-          type: "POST",
-          url: "/ticks",
-          data: { market: Utils.get_market(), codes: JSON.stringify(codes) },
-          dataType: "json",
-          success: function (ticks) {
-            for (let i = 0; i < ticks["ticks"].length; i++) {
-              let tick = ticks["ticks"][i];
-              let color = tick["rate"] > 0 ? "#ff5722" : "#16baaa";
-              if (tick["rate"] === 0) {
-                color = "";
+      $.ajax({
+        type: "POST",
+        url: "/ticks",
+        data: { market: Utils.get_market(), codes: JSON.stringify(codes) },
+        dataType: "json",
+        success: function (ticks) {
+          for (let i = 0; i < ticks["ticks"].length; i++) {
+            let tick = ticks["ticks"][i];
+            // 涨跌着色：红涨绿跌，平盘不着色
+            let sign_color =
+              tick["rate"] > 0 ? "#ff5722" : tick["rate"] < 0 ? "#16baaa" : "";
+            $('.zx-tick-cell[data-code="' + tick["code"] + '"]').each(
+              function () {
+                let $cell = $(this);
+                let col = tick_cols.filter(function (c) {
+                  return c.key === $cell.data("field");
+                })[0];
+                if (!col) return;
+                $cell.text(fmt_tick_value(col, tick[col.key]));
+                // 涨跌幅/现价按涨跌着色，其余列跟随同色（涨跌感一致）
+                if (sign_color) $cell.css("color", sign_color);
+                else $cell.css("color", "");
               }
-              let obj_span_rate = $(
-                '.code_rate[data-code="' + tick["code"] + '"]'
-              );
-              obj_span_rate.html(
-                rate_show_tpl.render({
-                  code: tick["code"],
-                  price: tick["price"],
-                  rate: tick["rate"],
-                  color: color,
-                })
-              );
+            );
+          }
+          let now_trading = ticks["now_trading"];
+          if (now_trading !== true) {
+            // 非交易时段：停止轮询省请求；页面开着到开盘时间会在下次
+            // render（切分组/增删自选）触发本函数时按 now_trading 恢复
+            if (window.interval_update_rates) {
+              console.log("非交易时段，停止更新自选列表行情");
+              clearInterval(window.interval_update_rates);
+              window.interval_update_rates = null;
             }
-            let now_trading = ticks["now_trading"];
-            if (now_trading !== true) {
-              console.log("停止更新自选列表涨跌幅");
-              clearInterval(interval_update_rates);
-            }
-          },
-        });
+          } else if (!window.interval_update_rates) {
+            // 交易日开盘后自动恢复 10 秒轮询（修复：清掉后不重启）
+            window.interval_update_rates = setInterval(
+              ZiXuan.stocks_update_rate,
+              10000
+            );
+          }
+        },
       });
     },
     render_zixuan_stocks: function () {
@@ -139,9 +206,65 @@ var ZiXuan = (function () {
         var code_show_tpl = laytpl(
           "<div style='color:{{= d.color }}' class='layui-font-14'>{{= d.name }}</div><div class='layui-font-12 layui-font-gray'>{{= d.code }}</div>"
         );
-        var rate_show_tpl = laytpl(
-          "<div class='code_rate' data-code='{{= d.code }}'><div class='layui-font-14'>{{= d.rate }}%</div><div class='layui-font-12'>{{= d.price }}</div><div>"
-        );
+        // 动态构建数据列：标的列 fixed 左侧冻结，勾选的数据列按序追加，
+        // 列总宽超出容器自动横向滚动（可左右拖动查看）
+        var visible_keys = get_visible_cols();
+        var cols = [
+          {
+            field: "code",
+            title: "标的",
+            sort: false,
+            fixed: "left",
+            templet: function (d) {
+              return (
+                code_show_tpl.render({
+                  color: d.color,
+                  name: d.name,
+                  code: d.code,
+                }) +
+                (isAll
+                  ? ""
+                  : '<span class="zx-row-del" data-code="' +
+                    d.code +
+                    '" data-name="' +
+                    d.name +
+                    '" title="从当前分组移除">✕</span>')
+              );
+            },
+          },
+        ];
+        layui.each(tick_cols, function (i, col) {
+          if (!visible_keys.includes(col.key)) return;
+          cols.push({
+            field: col.key,
+            title: col.title,
+            sort: false,
+            width: col.width,
+            templet: function (d) {
+              if (col.static) {
+                // 板块列：静态数据（/get_zixuan_stocks 返回），hover 显示全称
+                var bk = d.bkgn || [];
+                if (bk.length === 0) return "-";
+                return (
+                  '<span class="layui-font-12" title="' +
+                  bk.join(" / ") +
+                  '">' +
+                  bk.slice(0, 2).join(" / ") +
+                  (bk.length > 2 ? " …" : "") +
+                  "</span>"
+                );
+              }
+              // 行情列：先渲染占位 span，/ticks 返回后由 stocks_update_rate 填充
+              return (
+                '<span class="zx-tick-cell" data-code="' +
+                d.code +
+                '" data-field="' +
+                col.key +
+                '">-</span>'
+              );
+            },
+          });
+        });
         // 创建自选列表渲染实例
         table.render({
           elem: "#table_zixuan_list",
@@ -157,44 +280,7 @@ var ZiXuan = (function () {
           text: {
             none: '该分组暂无自选股<br><span class="layui-font-12 layui-font-gray">搜索代码后点击右侧 ＋ 添加</span>',
           },
-          cols: [
-            [
-              {
-                field: "code",
-                title: "标的",
-                sort: false,
-                templet: function (d) {
-                  return (
-                    code_show_tpl.render({
-                      color: d.color,
-                      name: d.name,
-                      code: d.code,
-                    }) +
-                    (isAll
-                      ? ""
-                      : '<span class="zx-row-del" data-code="' +
-                        d.code +
-                        '" data-name="' +
-                        d.name +
-                        '" title="从当前分组移除">✕</span>')
-                  );
-                },
-              },
-              {
-                field: "zf",
-                title: "涨跌幅",
-                sort: false,
-                width: 70,
-                templet: function (d) {
-                  return rate_show_tpl.render({
-                    code: d.code,
-                    price: "-",
-                    rate: "-",
-                  });
-                },
-              },
-            ],
-          ],
+          cols: [cols],
           done: function () {
             ZiXuan.stocks_update_rate();
           },
@@ -468,6 +554,61 @@ var ZiXuan = (function () {
         // 刷新自选操作
         $("#refresh_zixuan").click(function () {
           ZiXuan.render_zixuan_stocks();
+        });
+
+        // "☰列"按钮：勾选自选列表显示的数据项（默认 现价/涨跌幅/换手率），localStorage 持久化
+        var build_cols_menu_data = function () {
+          var visible = get_visible_cols();
+          // 注意：layui dropdown 的 item templet 是静态 HTML 字符串（非 laytpl 模板），需直接插值
+          return tick_cols.map(function (c, i) {
+            var checked = visible.includes(c.key) ? " checked" : "";
+            return {
+              id: i,
+              key: c.key,
+              title: c.title,
+              templet:
+                '<span><input type="checkbox"' + checked + " /> " + c.title + "</span>",
+            };
+          });
+        };
+        dropdown.render({
+          elem: "#zx_cols_cfg",
+          data: build_cols_menu_data(),
+          // 注意：不能用 ready + reloadData 刷新勾选状态——
+          // reloadData 会再次触发 ready，相互调用导致栈溢出
+          click: function (data, othis) {
+            // 切换勾选状态（至少保留一列，全取消则还原默认列）
+            var key = data.key;
+            var visible = get_visible_cols();
+            if (visible.includes(key)) {
+              visible = visible.filter(function (k) {
+                return k !== key;
+              });
+            } else {
+              visible.push(key);
+            }
+            // 按定义顺序重排，保持列顺序稳定
+            var newVisible = [];
+            layui.each(tick_cols, function (i, c) {
+              if (visible.includes(c.key)) newVisible.push(c.key);
+            });
+            visible = newVisible;
+            if (visible.length === 0) {
+              visible = tick_cols
+                .filter(function (c) {
+                  return c.def;
+                })
+                .map(function (c) {
+                  return c.key;
+                });
+              layer.msg("至少显示一列，已还原默认列");
+            }
+            localStorage.setItem(zx_cols_storage_key, JSON.stringify(visible));
+            layui.dropdown.reloadData("zx_cols_cfg", {
+              data: build_cols_menu_data(),
+            });
+            ZiXuan.render_zixuan_stocks();
+          },
         });
 
         // 代码搜索
