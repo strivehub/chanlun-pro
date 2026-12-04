@@ -17,6 +17,9 @@ LOGIN_PWD = ''
 SECRET_KEY = ''
 
 # 项目数据保存路径，如果以 . 开头，则保存到 home 目录，否则按照设置目录来
+# 如需放到工程目录下（.gitignore 已忽略 .chanlun_pro），可参考：
+# DATA_PATH = str(pathlib.Path(__file__).resolve().parents[2] / ".chanlun_pro")
+# 之前用过 home 目录（~/.chanlun_pro）的，首次以新路径启动时会自动迁移旧数据过来
 DATA_PATH = ".chanlun_pro"
 
 # 代理服务器配置
@@ -187,6 +190,55 @@ FEISHU_KEYS = {
     "enable_img": False,
 }
 
+_data_migrated = False
+
+
+def _migrate_legacy_data(data_path):
+    """
+    旧 home 数据目录（~/.chanlun_pro）自动迁移到新数据目录。
+    仅搬移新目录中不存在的条目（可断点续搬），全部搬完后删除旧空目录；
+    目标仍是旧目录位置时不做任何事；任何失败只打印不影响启动。
+    """
+    global _data_migrated
+    if _data_migrated:
+        return
+    _data_migrated = True
+    try:
+        legacy = pathlib.Path().home() / ".chanlun_pro"
+        if not legacy.is_dir():
+            return
+        if pathlib.Path(data_path).resolve() == legacy.resolve():
+            return  # 仍使用旧目录位置，无需迁移
+        items = [
+            p for p in legacy.iterdir() if not (data_path / p.name).exists()
+        ]
+        if not items:
+            return
+        import shutil
+
+        print(f"检测到旧数据目录 {legacy}，自动迁移到 {data_path} ...")
+        _failed = []
+        for p in items:
+            try:
+                shutil.move(str(p), str(data_path / p.name))
+            except Exception as _e:  # noqa: BLE001 单项失败不中断整体
+                _failed.append((p.name, _e))
+        try:
+            legacy.rmdir()
+            print(f"旧数据目录迁移完成，已删除 {legacy}")
+        except OSError:
+            print(f"迁移完成（旧目录 {legacy} 非空保留，确认无误后可手动删除）")
+        if _failed:
+            print(
+                f"以下 {len(_failed)} 项迁移失败（多为文件被其他进程占用，"
+                f"关闭占用进程后重启会自动续迁）："
+            )
+            for _name, _e in _failed:
+                print(f"  - {_name}: {_e}")
+    except Exception as e:  # noqa: BLE001
+        print(f"旧数据目录迁移失败（不影响启动，可手动迁移）：{e}")
+
+
 def get_data_path():
     # 获取项目数据的目录
     data_path = pathlib.Path(DATA_PATH)
@@ -194,4 +246,5 @@ def get_data_path():
         data_path = pathlib.Path().home() / DATA_PATH
     if data_path.is_dir() is False:
         data_path.mkdir(parents=True)
+    _migrate_legacy_data(data_path)
     return data_path
