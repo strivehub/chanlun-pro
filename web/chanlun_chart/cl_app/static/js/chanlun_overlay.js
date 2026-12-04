@@ -102,8 +102,8 @@ class ChanlunOverlay {
 .cl-ov-root{position:absolute;pointer-events:none;overflow:hidden;z-index:4;}
 .cl-ov-svg{position:absolute;left:0;top:0;width:100%;height:100%;}
 .cl-ov-bc{position:absolute;pointer-events:auto;cursor:grab;display:flex;align-items:center;
-  justify-content:center;font-size:12px;font-weight:600;white-space:nowrap;
-  user-select:none;-webkit-user-select:none;touch-action:none;}
+  justify-content:center;font-size:12px;font-weight:600;white-space:nowrap;padding:1px 6px;
+  line-height:1.2;user-select:none;-webkit-user-select:none;touch-action:none;}
 .cl-ov-bc.cl-ov-dragging{cursor:grabbing;}
 .cl-ov-mmd{position:absolute;pointer-events:none;display:flex;align-items:center;justify-content:center;
   padding:2px 8px;font-size:12px;font-weight:700;white-space:nowrap;border-radius:6px;user-select:none;}
@@ -248,13 +248,8 @@ class ChanlunOverlay {
   // 形状与原 TV balloon 一致：宽度自适应文字的圆角长方形（四角椭圆弧度），非正圆椭圆
   _addBc(bc, bcColors) {
     const doc = this._doc;
-    const w = Math.max(58, bc.text.length * 12 + 20);
-    const h = 26;
     const el = doc.createElement("div");
     el.className = "cl-ov-bc";
-    el.style.width = w + "px";
-    el.style.height = h + "px";
-    el.style.borderRadius = h / 2 + "px"; // 四角椭圆弧度（胶囊圆角）
     el.style.background = this._hexToRgba(bcColors.BG, 0.68);
     el.style.color = bcColors.TEXT;
     el.style.border = "1px solid " + this._hexToRgba(bcColors.BG, 0.9);
@@ -269,6 +264,10 @@ class ChanlunOverlay {
     this._svg.appendChild(line);
     this._svg.appendChild(tip);
     this._root.appendChild(el);
+    // 尺寸自适应文字：先按内容布局，再测量实际宽高（胶囊高度=文字行高+上下内边距+边框）
+    const w = el.offsetWidth || Math.max(40, bc.text.length * 12);
+    const h = el.offsetHeight || 20;
+    el.style.borderRadius = h / 2 + "px"; // 四角椭圆弧度（胶囊圆角）
     const item = {
       kind: "bc",
       key: bc.key,

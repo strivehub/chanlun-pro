@@ -154,6 +154,8 @@ class ChartManager {
     });
 
     this.udf_datafeed = new Datafeeds.UDFCompatibleDatafeed("/tv", 30000);
+    // 首次加载历史数据时，图表区域显示“计算中…”转圈，避免后端计算期间空白
+    this._setupChartLoading();
     this.widget = window.tvWidget = new TradingView.widget({
       debug: false,
       autosize: true,
@@ -194,6 +196,76 @@ class ChartManager {
 
     this.setupEventListeners();
     return this;
+  }
+
+  // 首次加载历史数据时显示“计算中…”转圈（后端计算可能较慢）；成功后隐藏
+  _setupChartLoading() {
+    const datafeed = this.udf_datafeed;
+    if (!datafeed || typeof datafeed.getBars !== "function") return;
+    const originalGetBars = datafeed.getBars.bind(datafeed);
+    datafeed.getBars = (symbolInfo, resolution, periodParams, onResult, onError) => {
+      const isFirstRequest =
+        !!periodParams && periodParams.firstDataRequest === true;
+      if (isFirstRequest) this._showChartLoading();
+      let finished = false;
+      const finish = () => {
+        if (!isFirstRequest || finished) return;
+        finished = true;
+        this._hideChartLoading();
+      };
+      return originalGetBars(
+        symbolInfo,
+        resolution,
+        periodParams,
+        (...args) => {
+          finish();
+          onResult(...args);
+        },
+        (...args) => {
+          finish();
+          if (typeof onError === "function") onError(...args);
+        }
+      );
+    };
+  }
+
+  _showChartLoading() {
+    const host = document.getElementById("tv_chart_container_" + this.id);
+    if (!host) return;
+    if (getComputedStyle(host).position === "static") {
+      host.style.position = "relative";
+    }
+    this._ensureChartLoadingStyle();
+    if (!this._chartLoadingEl || !this._chartLoadingEl.isConnected) {
+      const el = document.createElement("div");
+      el.className = "cl-chart-loading";
+      el.innerHTML =
+        '<span class="cl-chart-loading-spinner"></span><span>计算中…</span>';
+      host.appendChild(el);
+      this._chartLoadingEl = el;
+    }
+    this._chartLoadingEl.style.display = "flex";
+  }
+
+  _hideChartLoading() {
+    if (this._chartLoadingEl) {
+      this._chartLoadingEl.style.display = "none";
+    }
+  }
+
+  _ensureChartLoadingStyle() {
+    if (document.getElementById("cl-chart-loading-style")) return;
+    const style = document.createElement("style");
+    style.id = "cl-chart-loading-style";
+    style.textContent = `
+.cl-chart-loading{position:absolute;inset:0;z-index:20;display:flex;align-items:center;
+  justify-content:center;gap:8px;background:rgba(128,128,128,.10);color:#2962ff;
+  font-size:13px;pointer-events:none;}
+.cl-chart-loading-spinner{width:16px;height:16px;border:2px solid rgba(41,98,255,.25);
+  border-top-color:#2962ff;border-radius:50%;animation:clChartLoadingSpin .8s linear infinite;}
+@keyframes clChartLoadingSpin{to{transform:rotate(360deg)}}
+`;
+    document.head.appendChild(style);
   }
 
   // 保存结果提示：布局/模板成功给轻提示；绘图保存频繁成功不提示；迁移自动保存不打扰
