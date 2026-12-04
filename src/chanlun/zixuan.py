@@ -96,6 +96,20 @@ class ZiXuan:
         self.zx_names = [_zx["name"] for _zx in self.zixuan_list]
         return True
 
+    def reorder_zx_groups(self, group_names):
+        """
+        按给定组名顺序全量重排显示顺序（拖拽/置顶/置底后的提交接口）。
+        group_names 须为现有真实分组的完整列表（不含虚拟分组"全部"）。
+        """
+        if ZX_GROUP_ALL in group_names:
+            return False
+        if set(group_names) != set(self.zx_names) - {ZX_GROUP_ALL}:
+            return False
+        db.zx_reorder_groups(self.market_type, list(group_names))
+        self.zixuan_list = self.get_zx_groups()
+        self.zx_names = [_zx["name"] for _zx in self.zixuan_list]
+        return True
+
     def query_all_zs_stocks(self):
         """
         查询自选分组下所有的代码信息（虚拟分组"全部"是聚合视图，不重复列出）

@@ -277,8 +277,11 @@ var ZiXuan = (function () {
           });
         });
         // 创建自选列表渲染实例
+        // 表格固定高度（约 10 行 + 表头），超出部分表体内部滚动：
+        // 横向滚动条贴在显示框底部，无需滚动到底才能左右拖动列
         table.render({
           elem: "#table_zixuan_list",
+          height: 560,
           defaultContextmenu: false,
           url:
             "/get_zixuan_stocks/" + Utils.get_market() + "/" + ZiXuan.zx_group,
@@ -944,30 +947,24 @@ var ZiXuan = (function () {
                 return;
               }
               var isDefault = g.name === "我的关注";
-              // 是否为第一个/最后一个真实分组（控制 ↑↓ 边界禁用）
-              var isFirst =
-                i === 1; /* groups[0] 固定为虚拟分组"全部" */
-              var isLast =
-                i ===
-                groups.length - 1;
               // 组名带颜色显示（未设色则默认色）
               var nameStyle = g.color ? " style='color:" + g.color + ";'" : "";
               var nameHtml =
                 "<span" + nameStyle + ">" + g.name + "</span>";
+              // 行可拖拽调整顺序（"全部"虚拟分组行固定首位、不可拖）
               rows +=
-                "<tr><td style='padding:5px 8px;'>" +
+                "<tr draggable='true' data-group='" +
+                g.name +
+                "'><td style='padding:5px 8px;cursor:grab;' title='按住拖动调整顺序'>" +
+                '<i class="layui-icon layui-icon-app" style="margin-right:6px;color:#999;"></i>' +
                 nameHtml +
                 "</td><td style='padding:5px 8px;text-align:right;white-space:nowrap;'>" +
-                "<button class='layui-btn layui-btn-xs layui-btn-primary' data-act='up' data-group='" +
+                "<button class='layui-btn layui-btn-xs layui-btn-primary' data-act='top' data-group='" +
                 g.name +
-                "'" +
-                (isFirst ? " disabled" : "") +
-                ">↑</button> " +
-                "<button class='layui-btn layui-btn-xs layui-btn-primary' data-act='down' data-group='" +
+                "'>置顶</button> " +
+                "<button class='layui-btn layui-btn-xs layui-btn-primary' data-act='bottom' data-group='" +
                 g.name +
-                "'" +
-                (isLast ? " disabled" : "") +
-                ">↓</button> " +
+                "'>置底</button> " +
                 "<button class='layui-btn layui-btn-xs' data-act='color' data-group='" +
                 g.name +
                 "'>颜色</button> " +
@@ -996,6 +993,7 @@ var ZiXuan = (function () {
               '<div style="display:flex;margin-bottom:10px;">' +
               '<input id="zx_mgr_new" class="layui-input" placeholder="新分组名称" style="flex:1;margin-right:8px;">' +
               '<button class="layui-btn layui-btn-sm" id="zx_mgr_add">新建分组</button></div>' +
+              '<div class="layui-font-12 layui-font-gray" style="margin-bottom:4px;">提示：按住分组行可上下拖动调整显示顺序</div>' +
               "<table class='layui-table' style='margin:0;'><thead><tr><th>分组</th><th style='text-align:right;'>操作</th></tr></thead><tbody>" +
               rows +
               "</tbody></table>" +
@@ -1038,6 +1036,66 @@ var ZiXuan = (function () {
         ZiXuan.render_zixuan_opts();
       };
       var bindEvents = function () {
+        // 提交当前弹窗内的分组顺序（拖拽释放/置顶/置底后调用）
+        var submitSort = function () {
+          var order = [];
+          $("#layui-layer" + layerIndex)
+            .find("tbody tr[data-group]")
+            .each(function () {
+              order.push($(this).attr("data-group"));
+            });
+          if (order.length === 0) {
+            return;
+          }
+          $.ajax({
+            type: "POST",
+            url: "/opt_zixuan_group/" + market,
+            data: {
+              opt: "SORT",
+              zx_group: order[0],
+              group_order: order.join(","),
+            },
+            dataType: "json",
+            success: function (res) {
+              if (!res["ok"]) {
+                layer.msg("排序保存失败");
+              }
+              afterOpt();
+            },
+          });
+        };
+        // 拖拽排序：按住行上下拖，跨过目标行上/下半区决定插入位置，释放后提交
+        var dragRow = null;
+        $("#layui-layer" + layerIndex)
+          .find("tbody")
+          .off("dragstart dragover dragend", "tr[draggable]")
+          .on("dragstart", "tr[draggable]", function () {
+            dragRow = this;
+            $(this).css("opacity", "0.4");
+          })
+          .on("dragover", "tr[data-group]", function (e) {
+            e.preventDefault();
+            if (!dragRow || this === dragRow) {
+              return;
+            }
+            var rect = this.getBoundingClientRect();
+            var after = e.originalEvent
+              ? e.originalEvent.clientY > rect.top + rect.height / 2
+              : true;
+            if (after) {
+              $(this).after(dragRow);
+            } else {
+              $(this).before(dragRow);
+            }
+          })
+          .on("dragend", "tr[draggable]", function () {
+            $(this).css("opacity", "");
+            if (!dragRow) {
+              return;
+            }
+            dragRow = null;
+            submitSort();
+          });
         $("#zx_mgr_add")
           .off("click")
           .click(function () {
@@ -1066,25 +1124,18 @@ var ZiXuan = (function () {
           .on("click", "button[data-act]", function () {
             var act = $(this).data("act");
             var gname = $(this).data("group");
-            if (act === "up" || act === "down") {
-              // 上移/下移分组（调整下拉显示顺序）
-              $.ajax({
-                type: "POST",
-                url: "/opt_zixuan_group/" + market,
-                data: {
-                  opt: "MOVE",
-                  zx_group: gname,
-                  direction: act,
-                },
-                dataType: "json",
-                success: function (res) {
-                  if (res["ok"]) {
-                    afterOpt();
-                  } else {
-                    layer.msg("移动失败");
-                  }
-                },
-              });
+            if (act === "top" || act === "bottom") {
+              // 置顶/置底：把该行移到真实分组行的最前/最后，提交新顺序
+              var $row = $(this).closest("tr");
+              var $tbody = $(this).closest("tbody");
+              var $first = $tbody.find("tr[data-group]").first();
+              var $last = $tbody.find("tr[data-group]").last();
+              if (act === "top") {
+                $first.before($row);
+              } else {
+                $last.after($row);
+              }
+              submitSort();
             } else if (act === "color") {
               // 打开颜色选择浮层（预设色板 + 清除颜色）
               var swatches = "";

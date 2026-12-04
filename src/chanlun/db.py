@@ -1047,6 +1047,28 @@ class DB:
 
         return True
 
+    def zx_reorder_groups(self, market: str, group_names: list) -> bool:
+        """
+        按给定组名顺序全量重排显示顺序值（1..n）
+
+        group_names 须为该市场现有分组的完整列表（顺序即新显示顺序）；
+        与库中不一致（缺项/多项）直接拒绝，保证不产生脏数据。
+        """
+        with self.Session() as session:
+            rows = {
+                _r.zx_group: _r
+                for _r in session.query(TableByZxGroup)
+                .filter(TableByZxGroup.market == market)
+                .all()
+            }
+            if sorted(group_names) != sorted(rows.keys()):
+                return False
+            for _i, _name in enumerate(group_names, start=1):
+                rows[_name].zx_sort = _i
+            session.commit()
+
+        return True
+
     def zx_get_group_stocks(self, market: str, zx_group: str) -> list[TableByZixuan]:
         """
         获取自选组下的股票列表

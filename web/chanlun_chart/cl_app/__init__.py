@@ -1107,6 +1107,10 @@ def create_app(test_config=None):
             # 上移/下移分组（调整显示顺序）
             direction = request.form.get("direction", "")
             return {"ok": zx.move_zx_group(zx_group, direction)}
+        elif opt == "SORT":
+            # 按给定顺序全量重排分组（拖拽/置顶/置底后的提交）
+            group_order = request.form.get("group_order", "").split(",")
+            return {"ok": zx.reorder_zx_groups([g for g in group_order if g])}
         else:
             return {"ok": zx.add_zx_group(zx_group)}
 

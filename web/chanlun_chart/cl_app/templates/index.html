@@ -115,7 +115,8 @@
                     width: 100%;
                     position: sticky;
                     top: 0;
-                    z-index: 10;
+                    /* 高于表格 fixed 列 sticky 单元格的 z-index，防止组下拉面板被遮挡 */
+                    z-index: 1000;
                     padding: 5px 0;
                   ">
                   <div class="layui-form-item">
@@ -414,7 +415,7 @@
   <script src="{{ url_for('static', filename='js/chanlun_overlay.js') }}?version=1.0.5"></script>
   <script src="{{ url_for('static', filename='js/charts.js') }}?version=1.0.7"></script>
   <script src="{{ url_for('static', filename='js/ai_prediction.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/zixuan.js') }}?version=1.0.18"></script>
+  <script src="{{ url_for('static', filename='js/zixuan.js') }}?version=1.0.19"></script>
   <script src="{{ url_for('static', filename='js/alert.js') }}"></script>
   <script src="{{ url_for('static', filename='js/ai.js') }}"></script>
   <script src="{{ url_for('static', filename='js/bkgn.js') }}"></script>
