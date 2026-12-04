@@ -32,6 +32,11 @@ _DB_READ_LIMIT_DEFAULT = 5600
 # 最后一条日期超过 now+该天数 视为"未来数据"损坏
 _FUTURE_DAYS_TOLERANCE = 5
 
+# 全量回填分块大小：klines_insert 对 sqlite 是单事务逐行 upsert，
+# 8400 行一个事务会长时间持有写锁，导致并发请求 "database is locked"；
+# 分块后每块独立 commit，写锁仅短时持有，块间间隙放行其他读写
+_UPSERT_CHUNK = 500
+
 
 def _is_minute_freq(frequency: str) -> bool:
     """30m/15m/5m 等分钟级周期（注意 'm' 是月线）"""
@@ -160,7 +165,11 @@ class KlineCache:
         if _last is not None and str(_last).strip() != "":
             _last_dt = pd.Timestamp(str(_last))
         if _last_dt is None:
-            self.ex_db.insert_klines(code, frequency, klines)
+            # 全量回填（首次）：分块短事务，避免长写锁阻塞并发请求
+            for _i in range(0, len(klines), _UPSERT_CHUNK):
+                self.ex_db.insert_klines(
+                    code, frequency, klines.iloc[_i : _i + _UPSERT_CHUNK]
+                )
             return
         _dates = klines["date"]
         if getattr(_dates.dt, "tz", None) is not None:

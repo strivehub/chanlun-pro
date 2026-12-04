@@ -17,6 +17,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     create_engine,
+    event,
     func,
     inspect,
     text,
@@ -575,7 +576,21 @@ class DB:
                 pool_size=10,
                 max_overflow=20,
                 pool_timeout=10,
+                connect_args={
+                    # busy_timeout（秒）：并发读写锁竞争时等待而非立即报
+                    # "database is locked"（python sqlite3 默认 5s 过短）
+                    "timeout": 30,
+                },
             )
+
+            # WAL 模式：写事务不再阻塞读连接（读/写并发），
+            # synchronous=NORMAL 配合 WAL 兼顾安全与批量写入性能（均为幂等 PRAGMA）
+            @event.listens_for(self.engine, "connect")
+            def _sqlite_wal_pragma(dbapi_conn, _record):  # noqa: F811
+                _cur = dbapi_conn.cursor()
+                _cur.execute("PRAGMA journal_mode=WAL")
+                _cur.execute("PRAGMA synchronous=NORMAL")
+                _cur.close()
         elif config.DB_TYPE == "mysql":
             self.engine = create_engine(
                 f"mysql+pymysql://{config.DB_USER}:{config.DB_PWD}@{config.DB_HOST}:{config.DB_PORT}/{config.DB_DATABASE}?charset=utf8mb4",
