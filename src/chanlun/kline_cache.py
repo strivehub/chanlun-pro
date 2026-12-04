@@ -43,6 +43,20 @@ def _is_minute_freq(frequency: str) -> bool:
     return len(frequency) > 1 and frequency.endswith("m")
 
 
+# 本地 config.py 不随 git 分发（被 .gitignore），旧版可能缺少以下新增配置项，
+# 用 getattr 带默认值读取，避免 AttributeError 导致缓存层整体降级
+def _cache_enable() -> bool:
+    return getattr(config, "KLINE_CACHE_ENABLE", True)
+
+
+def _cache_markets() -> list:
+    return getattr(config, "KLINE_CACHE_MARKETS", ["a"])
+
+
+def _cache_ttl() -> int:
+    return getattr(config, "KLINE_CACHE_INTRADAY_TTL", 30)
+
+
 class KlineCache:
     """K线本地缓存（读时回填），每个 market 一个实例"""
 
@@ -88,7 +102,7 @@ class KlineCache:
             self._mem_cache.pop((code, frequency), None)
             self._last_fetch_ts.pop((code, frequency), None)
             self._closed_refreshed.discard((code, frequency))
-            if self.market in config.KLINE_CACHE_MARKETS and not _is_minute_freq(
+            if self.market in _cache_markets() and not _is_minute_freq(
                 frequency
             ):
                 try:
@@ -206,7 +220,7 @@ class KlineCache:
             _last_ts = self._last_fetch_ts.get(_key)
             if (
                 _last_ts is not None
-                and time.time() - _last_ts < config.KLINE_CACHE_INTRADAY_TTL
+                and time.time() - _last_ts < _cache_ttl()
             ):
                 _k = self._read_local(code, frequency, is_minute)
                 if _k is not None:
@@ -266,9 +280,9 @@ class KlineCache:
     def _klines_inner(
         self, ex, code: str, frequency: str, start_date, end_date, args
     ) -> pd.DataFrame | None:
-        if not config.KLINE_CACHE_ENABLE:
+        if not _cache_enable():
             return ex.klines(code, frequency, start_date, end_date, args)
-        if self.market not in config.KLINE_CACHE_MARKETS:
+        if self.market not in _cache_markets():
             return ex.klines(code, frequency, start_date, end_date, args)
         if start_date is not None or end_date is not None:
             # 缓存层只覆盖"取最新N根"场景，指定区间的请求原样透传
@@ -309,7 +323,7 @@ class KlineCache:
         _last_ts = self._last_fetch_ts.get(_key)
         if (
             _last_ts is not None
-            and time.time() - _last_ts >= config.KLINE_CACHE_INTRADAY_TTL
+            and time.time() - _last_ts >= _cache_ttl()
         ):
             # TTL 已过期：清掉标记，走拉取回填路径刷新数据
             self._last_fetch_ts.pop(_key, None)
