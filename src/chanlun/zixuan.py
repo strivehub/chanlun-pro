@@ -2,6 +2,10 @@ from chanlun.base import Market
 from chanlun.db import db
 from chanlun.exchange import get_exchange
 
+# 虚拟自选分组"全部"：动态聚合所有分组下的标的（其余分组变动自动跟随），
+# 不落库、不可删除/改名/清空/导入导出，禁止直接对它增删标的
+ZX_GROUP_ALL = "全部"
+
 
 class ZiXuan:
     """
@@ -18,12 +22,14 @@ class ZiXuan:
         self.zx_names = [_zx["name"] for _zx in self.zixuan_list]
 
     def get_zx_groups(self):
-        # 获取自选分组
+        # 获取自选分组（首位固定返回虚拟分组"全部"：聚合所有分组的标的，不落库）
         zx_groups = db.zx_get_groups(self.market_type)
         if len(zx_groups) == 0:
             db.zx_add_group(self.market_type, "我的关注")
             zx_groups = db.zx_get_groups(self.market_type)
-        return [{"name": _g.zx_group} for _g in zx_groups]
+        return [{"name": ZX_GROUP_ALL}] + [
+            {"name": _g.zx_group} for _g in zx_groups
+        ]
 
     def add_zx_group(self, zx_group_name):
         if zx_group_name in ["我的关注"]:
@@ -36,7 +42,7 @@ class ZiXuan:
         return True
 
     def del_zx_group(self, zx_group_name):
-        if zx_group_name in ["我的关注"]:
+        if zx_group_name in [ZX_GROUP_ALL, "我的关注"]:
             return False
         self.clear_zx_stocks(zx_group_name)
         db.zx_del_group(self.market_type, zx_group_name)
@@ -48,7 +54,7 @@ class ZiXuan:
         """
         重命名自选分组（默认组不允许重命名，新名称不允许与现有组重名）
         """
-        if zx_group_name in ["我的关注"]:
+        if zx_group_name in [ZX_GROUP_ALL, "我的关注"]:
             return False
         if zx_group_name not in self.zx_names:
             return False
@@ -63,17 +69,37 @@ class ZiXuan:
 
     def query_all_zs_stocks(self):
         """
-        查询自选分组下所有的代码信息
+        查询自选分组下所有的代码信息（虚拟分组"全部"是聚合视图，不重复列出）
         """
         return [
             {"zx_name": zx_name, "stocks": self.zx_stocks(zx_name)}
             for zx_name in self.zx_names
+            if zx_name != ZX_GROUP_ALL
         ]
 
     def zx_stocks(self, zx_group) -> list[dict[str, str]]:
         """
-        根据自选名称，获取其中的 代码列表
+        根据自选名称，获取其中的 代码列表。
+        "全部" 为虚拟分组：聚合其余所有分组下的标的（按代码去重，
+        其余分组增删时自动跟随），每条附带 groups 字段标注所在分组。
         """
+        if zx_group == ZX_GROUP_ALL:
+            stocks: dict[str, dict] = {}
+            for _zx_name in self.zx_names:
+                if _zx_name == ZX_GROUP_ALL:
+                    continue
+                for _s in self.zx_stocks(_zx_name):
+                    if _s["code"] in stocks:
+                        # 已有：补全空名称，记录多分组归属
+                        if not stocks[_s["code"]]["name"] and _s["name"]:
+                            stocks[_s["code"]]["name"] = _s["name"]
+                        if _zx_name not in stocks[_s["code"]]["groups"]:
+                            stocks[_s["code"]]["groups"].append(_zx_name)
+                        continue
+                    _info = dict(_s)
+                    _info["groups"] = [_zx_name]
+                    stocks[_s["code"]] = _info
+            return list(stocks.values())
         if zx_group not in self.zx_names:
             return []
         stocks = db.zx_get_group_stocks(self.market_type, zx_group)
@@ -102,6 +128,9 @@ class ZiXuan:
         #778899  灰色
 
         """
+        if zx_group == ZX_GROUP_ALL:
+            # "全部" 为虚拟聚合分组，不允许直接添加标的（加到具体分组后自动出现）
+            return False
         if zx_group not in self.zx_names:
             return False
         # 如果名称为空，则自动进行获取
@@ -119,8 +148,10 @@ class ZiXuan:
 
     def del_stock(self, zx_group, code):
         """
-        删除自选中的代码
+        删除自选中的代码（虚拟分组"全部"不可操作，需到具体分组中删除）
         """
+        if zx_group == ZX_GROUP_ALL:
+            return False
         db.zx_del_group_stock(self.market_type, zx_group, code)
         return True
 
@@ -128,6 +159,8 @@ class ZiXuan:
         """
         给指定的代码加上颜色
         """
+        if zx_group == ZX_GROUP_ALL:
+            return False
         db.zx_update_stock_color(self.market_type, zx_group, code, color)
         return True
 
@@ -135,6 +168,8 @@ class ZiXuan:
         """
         修改指定代码的自选名称
         """
+        if zx_group == ZX_GROUP_ALL:
+            return False
         db.zx_update_stock_name(self.market_type, zx_group, code, rename)
         return True
 
@@ -142,6 +177,8 @@ class ZiXuan:
         """
         将股票排在最上面
         """
+        if zx_group == ZX_GROUP_ALL:
+            return False
         db.zx_stock_sort_top(self.market_type, zx_group, code)
         return True
 
@@ -149,6 +186,8 @@ class ZiXuan:
         """
         将股票排在最下面
         """
+        if zx_group == ZX_GROUP_ALL:
+            return False
         db.zx_stock_sort_bottom(self.market_type, zx_group, code)
         return True
 
@@ -156,6 +195,8 @@ class ZiXuan:
         """
         清空自选组内的股票
         """
+        if zx_group == ZX_GROUP_ALL:
+            return False
         db.zx_clear_by_group(self.market_type, zx_group)
         return True
 
@@ -171,6 +212,7 @@ class ZiXuan:
                 "exists": 1 if _g["name"] in exists_group else 0,
             }
             for _g in self.zixuan_list
+            if _g["name"] != ZX_GROUP_ALL
         ]
         return res_zx_group
 

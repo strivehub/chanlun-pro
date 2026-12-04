@@ -134,6 +134,8 @@ var ZiXuan = (function () {
               }
             );
           });
+        // 虚拟分组"全部"：聚合视图，不可增删/排序/着色，仅可查看与打开资讯
+        var isAll = ZiXuan.zx_group === "全部";
         var code_show_tpl = laytpl(
           "<div style='color:{{= d.color }}' class='layui-font-14'>{{= d.name }}</div><div class='layui-font-12 layui-font-gray'>{{= d.code }}</div>"
         );
@@ -168,11 +170,13 @@ var ZiXuan = (function () {
                       name: d.name,
                       code: d.code,
                     }) +
-                    '<span class="zx-row-del" data-code="' +
-                    d.code +
-                    '" data-name="' +
-                    d.name +
-                    '" title="从当前分组移除">✕</span>'
+                    (isAll
+                      ? ""
+                      : '<span class="zx-row-del" data-code="' +
+                        d.code +
+                        '" data-name="' +
+                        d.name +
+                        '" title="从当前分组移除">✕</span>')
                   );
                 },
               },
@@ -212,68 +216,70 @@ var ZiXuan = (function () {
         // 右键菜单
         table.on("rowContextmenu(table_zixuan_list)", function (obj) {
           let data = obj.data; // 获取当前行数据
-          // 右键操作
-          let menu_data = [
-            { title: "删除", id: "del" },
-            { title: "置顶", id: "sort_1", direction: "top" },
-            { title: "置底", id: "sort_2", direction: "bottom" },
-            {
-              title: "色彩",
-              id: "color_1",
-              color: "#ff5722",
-              templet: function () {
-                return '<div class="layui-bg-red">红色</div>';
-              },
-            },
-            {
-              title: "色彩",
-              id: "color_2",
-              color: "#ffb800",
-              templet: function () {
-                return '<div class="layui-bg-orange">橙色</div>';
-              },
-            },
-            {
-              title: "色彩",
-              id: "color_3",
-              color: "#16baaa",
-              templet: function () {
-                return '<div class="layui-bg-green">绿色</div>';
-              },
-            },
-            {
-              title: "色彩",
-              id: "color_4",
-              color: "#1e9fff",
-              templet: function () {
-                return '<div class="layui-bg-blue">蓝色</div>';
-              },
-            },
-            {
-              title: "色彩",
-              id: "color_5",
-              color: "#a233c6",
-              templet: function () {
-                return '<div class="layui-bg-purple">紫色</div>';
-              },
-            },
-            {
-              title: "色彩",
-              id: "color_6",
-              color: "#778899",
-              templet: function () {
-                return '<div class="layui-bg-gray">灰色</div>';
-              },
-            },
-            {
-              title: "色彩",
-              id: "color_7",
-              color: "",
-              templet: function () {
-                return '<div class="layui-bg-gray">清除颜色</div>';
-              },
-            },
-          ];
+          // 右键操作（"全部"为虚拟聚合分组：不提供 删除/置顶/置底/色彩 操作）
+          let menu_data = isAll
+            ? []
+            : [
+                { title: "删除", id: "del" },
+                { title: "置顶", id: "sort_1", direction: "top" },
+                { title: "置底", id: "sort_2", direction: "bottom" },
+                {
+                  title: "色彩",
+                  id: "color_1",
+                  color: "#ff5722",
+                  templet: function () {
+                    return '<div class="layui-bg-red">红色</div>';
+                  },
+                },
+                {
+                  title: "色彩",
+                  id: "color_2",
+                  color: "#ffb800",
+                  templet: function () {
+                    return '<div class="layui-bg-orange">橙色</div>';
+                  },
+                },
+                {
+                  title: "色彩",
+                  id: "color_3",
+                  color: "#16baaa",
+                  templet: function () {
+                    return '<div class="layui-bg-green">绿色</div>';
+                  },
+                },
+                {
+                  title: "色彩",
+                  id: "color_4",
+                  color: "#1e9fff",
+                  templet: function () {
+                    return '<div class="layui-bg-blue">蓝色</div>';
+                  },
+                },
+                {
+                  title: "色彩",
+                  id: "color_5",
+                  color: "#a233c6",
+                  templet: function () {
+                    return '<div class="layui-bg-purple">紫色</div>';
+                  },
+                },
+                {
+                  title: "色彩",
+                  id: "color_6",
+                  color: "#778899",
+                  templet: function () {
+                    return '<div class="layui-bg-gray">灰色</div>';
+                  },
+                },
+                {
+                  title: "色彩",
+                  id: "color_7",
+                  color: "",
+                  templet: function () {
+                    return '<div class="layui-bg-gray">清除颜色</div>';
+                  },
+                },
+              ];
           if (Utils.get_market() === "a") {
             menu_data.splice(3, 0, { title: "操盘必读", id: "dfcf" });
             menu_data.splice(4, 0, { title: "相关资讯", id: "news" });
@@ -751,6 +757,16 @@ var ZiXuan = (function () {
           success: function (groups) {
             var rows = "";
             layui.each(groups, function (i, g) {
+              // "全部"为虚拟聚合分组：不可改名/清空/删除（自动聚合所有分组，随其余分组变动）
+              if (g.name === "全部") {
+                rows +=
+                  "<tr><td style='padding:5px 8px;'>" +
+                  g.name +
+                  "</td><td style='padding:5px 8px;text-align:right;'>" +
+                  '<span class="layui-font-12 layui-font-gray">自动聚合所有分组</span>' +
+                  "</td></tr>";
+                return;
+              }
               var isDefault = g.name === "我的关注";
               rows +=
                 "<tr><td style='padding:5px 8px;'>" +
@@ -773,6 +789,7 @@ var ZiXuan = (function () {
             });
             var ioGroups = "";
             layui.each(groups, function (i, g) {
+              if (g.name === "全部") return; // 虚拟分组不参与导入导出
               ioGroups += "<option value='" + g.name + "'>" + g.name + "</option>";
             });
             var html =

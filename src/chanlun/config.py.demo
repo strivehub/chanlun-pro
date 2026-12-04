@@ -192,49 +192,88 @@ FEISHU_KEYS = {
 
 _data_migrated = False
 
+# 数据库文件后缀：此类别迁移失败必须终止启动，
+# 否则后续会在新路径新建空库，旧库数据因同名文件已存在而永远迁不过来
+_DB_SUFFIXES = {".sqlite", ".db", ".sqlite-wal", ".sqlite-shm"}
+
 
 def _migrate_legacy_data(data_path):
     """
     旧 home 数据目录（~/.chanlun_pro）自动迁移到新数据目录。
-    仅搬移新目录中不存在的条目（可断点续搬），全部搬完后删除旧空目录；
-    目标仍是旧目录位置时不做任何事；任何失败只打印不影响启动。
+    递归合并搬移（目录对目录时深入内部条目，仅搬目标缺失的项，可断点续搬），
+    全部搬完后删除旧空目录；目标仍是旧目录位置时不做任何事。
+    数据库文件搬迁失败或新旧两处同名数据库冲突时抛异常终止启动
+    （防半迁移后新建空库丢数据）；其余单项失败只打印不影响启动。
     """
     global _data_migrated
     if _data_migrated:
         return
     _data_migrated = True
+    import shutil
+
+    failed = []
+
+    def _move_item(sp: pathlib.Path, dp: pathlib.Path):
+        try:
+            if sp.is_dir():
+                dp.mkdir(parents=True, exist_ok=True)
+                for c in sp.iterdir():
+                    _move_item(c, dp / c.name)
+                try:
+                    sp.rmdir()
+                except OSError:
+                    pass
+            elif dp.exists():
+                if (
+                    sp.suffix in _DB_SUFFIXES
+                    and dp.stat().st_size != sp.stat().st_size
+                ):
+                    # 新旧两处同名数据库（大小不同）：
+                    # 多为半迁移后新路径误建空库/残留副本所致，保留哪份需人工确认，
+                    # 自动覆盖任一份都有丢数据风险，故按冲突终止启动
+                    failed.append(
+                        (
+                            sp,
+                            f"与已存在的 {dp} 冲突"
+                            f"（大小 {sp.stat().st_size} vs"
+                            f" {dp.stat().st_size}）",
+                        )
+                    )
+            else:
+                shutil.move(str(sp), str(dp))
+        except Exception as _e:  # noqa: BLE001 单项失败不中断整体
+            failed.append((sp, _e))
+
     try:
         legacy = pathlib.Path().home() / ".chanlun_pro"
         if not legacy.is_dir():
             return
         if pathlib.Path(data_path).resolve() == legacy.resolve():
             return  # 仍使用旧目录位置，无需迁移
-        items = [
-            p for p in legacy.iterdir() if not (data_path / p.name).exists()
-        ]
-        if not items:
-            return
-        import shutil
-
         print(f"检测到旧数据目录 {legacy}，自动迁移到 {data_path} ...")
-        _failed = []
-        for p in items:
-            try:
-                shutil.move(str(p), str(data_path / p.name))
-            except Exception as _e:  # noqa: BLE001 单项失败不中断整体
-                _failed.append((p.name, _e))
+        for p in legacy.iterdir():
+            _move_item(p, pathlib.Path(data_path) / p.name)
         try:
             legacy.rmdir()
             print(f"旧数据目录迁移完成，已删除 {legacy}")
         except OSError:
             print(f"迁移完成（旧目录 {legacy} 非空保留，确认无误后可手动删除）")
-        if _failed:
+        if failed:
             print(
-                f"以下 {len(_failed)} 项迁移失败（多为文件被其他进程占用，"
+                f"以下 {len(failed)} 项迁移失败（多为文件被其他进程占用，"
                 f"关闭占用进程后重启会自动续迁）："
             )
-            for _name, _e in _failed:
-                print(f"  - {_name}: {_e}")
+            for _p, _e in failed:
+                print(f"  - {_p}: {_e}")
+        for _p, _e in failed:
+            if _p.suffix in _DB_SUFFIXES:
+                raise RuntimeError(
+                    f"数据库文件 {_p} 迁移失败（{_e}），"
+                    f"为防止新路径新建空库丢失数据，已终止本次启动；"
+                    f"请关闭占用进程（或人工确认同名冲突保留哪份）后重新启动。"
+                )
+    except RuntimeError:
+        raise
     except Exception as e:  # noqa: BLE001
         print(f"旧数据目录迁移失败（不影响启动，可手动迁移）：{e}")
 
