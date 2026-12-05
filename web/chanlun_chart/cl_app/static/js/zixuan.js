@@ -1,5 +1,6 @@
 var ZiXuan = (function () {
   var zx_group = "我的关注";
+  var zx_stock_count = 0;
   // 添加自选下拉菜单的数据缓存，避免下拉菜单渲染时数据尚未返回导致显示“暂无数据”
   var zixuan_opts_data = [];
 
@@ -8,7 +9,14 @@ var ZiXuan = (function () {
   // def:true 为默认显示列；其余列通过 "☰列" 按钮勾选后显示（localStorage 持久化）
   var tick_cols = [
     { key: "price", title: "现价", def: true, width: 60 },
-    { key: "rate", title: "涨跌幅", def: true, width: 66, signColor: true },
+    {
+      key: "rate",
+      title: "涨跌幅",
+      def: true,
+      width: 66,
+      suffix: "%",
+      signColor: true,
+    },
     {
       key: "hsl",
       title: "换手率",
@@ -71,7 +79,170 @@ var ZiXuan = (function () {
         ? (v / 100000000).toFixed(2) + "亿"
         : (v / 10000).toFixed(0) + "万";
     }
-    return v + (col.suffix || "");
+    return Number(v).toFixed(2) + (col.suffix || "");
+  }
+
+  var zx_measure_canvas = null;
+
+  function measure_text_width(text, font) {
+    if (!zx_measure_canvas) zx_measure_canvas = document.createElement("canvas");
+    var ctx = zx_measure_canvas.getContext("2d");
+    ctx.font = font;
+    return ctx.measureText(text == null ? "" : String(text)).width;
+  }
+
+  function get_font(el, fallback) {
+    if (!el) return fallback || "15px sans-serif";
+    var font = window.getComputedStyle(el).font;
+    return font && font !== "normal" ? font : fallback || "15px sans-serif";
+  }
+
+  // 列宽按内容自适应：表头 + 当前所有行取最大文本宽度（保持横向滚动）
+  function adjust_zx_col_widths() {
+    var view = document.querySelector(
+      '.layui-table-view[lay-table-id="table_zixuan_list"]'
+    );
+    if (!view) return;
+
+    var widths = {};
+    var headerCells = view.querySelectorAll(
+      ".layui-table-header th[data-field] > .layui-table-cell"
+    );
+    headerCells.forEach(function (cell) {
+      var field = cell.parentElement.getAttribute("data-field");
+      var w = measure_text_width(
+        cell.parentElement.getAttribute("title") || cell.textContent,
+        get_font(cell)
+      );
+      widths[field] = Math.max(widths[field] || 0, w);
+    });
+
+    var bodyCells = view.querySelectorAll(
+      ".layui-table-main tbody td[data-field]"
+    );
+    bodyCells.forEach(function (td) {
+      var field = td.getAttribute("data-field");
+      var cell = td.querySelector(".layui-table-cell");
+      if (!cell) return;
+      var w;
+      if (field === "code") {
+        var nameEl = cell.querySelector(".zx-stock-name");
+        var codeEl = cell.querySelector(".zx-stock-code");
+        var nameW = measure_text_width(
+          nameEl ? nameEl.textContent : "",
+          get_font(nameEl, get_font(cell))
+        );
+        var codeW = measure_text_width(
+          codeEl ? codeEl.textContent : "",
+          get_font(codeEl, get_font(cell))
+        );
+        // 预留 hover 删除按钮的空间
+        w = Math.max(nameW, codeW) + 18;
+      } else {
+        var textEl = cell.querySelector(".zx-tick-cell, span");
+        w = measure_text_width(
+          textEl ? textEl.textContent : cell.textContent,
+          get_font(textEl, get_font(cell))
+        );
+      }
+      widths[field] = Math.max(widths[field] || 0, w);
+    });
+
+    var rules = [];
+    var codeWidth = 0;
+    Object.keys(widths).forEach(function (field) {
+      var th = view.querySelector(
+        '.layui-table-header th[data-field="' + field + '"]'
+      );
+      var cell = th ? th.querySelector(".layui-table-cell") : null;
+      if (!cell) return;
+      var cls = null;
+      for (var i = 0; i < cell.classList.length; i++) {
+        if (cell.classList[i].indexOf("laytable-cell-") === 0) {
+          cls = cell.classList[i];
+          break;
+        }
+      }
+      if (!cls) return;
+      var width = Math.ceil(widths[field]) + 16;
+      if (field === "code") codeWidth = width;
+      rules.push(
+        ".zx-stocks-table ." + cls + "{width:" + width + "px !important;}"
+      );
+    });
+
+    var style = document.getElementById("zx-stocks-col-width-style");
+    if (!style) {
+      style = document.createElement("style");
+      style.id = "zx-stocks-col-width-style";
+      document.head.appendChild(style);
+    }
+    var css = rules.join("\n");
+    if (style.textContent !== css) style.textContent = css;
+
+    var fixedLeft = view.querySelector(".layui-table-fixed-l");
+    if (fixedLeft && codeWidth) fixedLeft.style.width = codeWidth + "px";
+  }
+
+  // 表格高度自适应：最多显示 10 行，超出后表体内部上下滚动；不足 10 行时收起空白
+  function adjust_zx_table_height(count) {
+    if (typeof count === "number") zx_stock_count = count;
+    var view = document.querySelector(
+      '.layui-table-view[lay-table-id="table_zixuan_list"]'
+    );
+    if (!view) return;
+
+    var box = view.querySelector(".layui-table-box");
+    var main = view.querySelector(".layui-table-body.layui-table-main");
+    var fixed = view.querySelector(".layui-table-fixed-l");
+    var fixedBody = fixed ? fixed.querySelector(".layui-table-body") : null;
+    var header = view.querySelector(".layui-table-header");
+    if (!box || !main) return;
+
+    var row = main.querySelector("tbody tr");
+    var isTablet = window.matchMedia("(max-width: 1199px)").matches;
+    var rowH = row
+      ? Math.round(row.getBoundingClientRect().height)
+      : isTablet
+        ? 45
+        : 41;
+    var scrollbarH = Math.max(0, main.offsetHeight - main.clientHeight);
+    var headerH = header
+      ? Math.round(header.getBoundingClientRect().height)
+      : 31;
+    var rows = Math.min(Math.max(zx_stock_count, 1), 10);
+    var bodyH = rows * rowH + scrollbarH;
+
+    var rules = [
+      '.layui-table-view[lay-table-id="table_zixuan_list"] .layui-table-box{height:' +
+        (headerH + bodyH) +
+        "px !important;}",
+      '.layui-table-view[lay-table-id="table_zixuan_list"] .layui-table-body.layui-table-main{height:' +
+        bodyH +
+        "px !important;}",
+    ];
+    if (fixed) {
+      rules.push(
+        '.layui-table-view[lay-table-id="table_zixuan_list"] .layui-table-fixed-l{height:' +
+          (headerH + bodyH - scrollbarH) +
+          "px !important;}"
+      );
+    }
+    if (fixedBody) {
+      rules.push(
+        '.layui-table-view[lay-table-id="table_zixuan_list"] .layui-table-fixed-l .layui-table-body{height:' +
+          (bodyH - scrollbarH) +
+          "px !important;}"
+      );
+    }
+    var style = document.getElementById("zx-stocks-height-style");
+    if (!style) {
+      style = document.createElement("style");
+      style.id = "zx-stocks-height-style";
+      document.head.appendChild(style);
+    }
+    var css = rules.join("\n");
+    if (style.textContent !== css) style.textContent = css;
   }
 
   return {
@@ -132,9 +303,13 @@ var ZiXuan = (function () {
         success: function (ticks) {
           for (let i = 0; i < ticks["ticks"].length; i++) {
             let tick = ticks["ticks"][i];
-            // 涨跌着色：红涨绿跌，平盘不着色
+            // 涨跌着色：红涨绿跌，平盘灰色
             let sign_color =
-              tick["rate"] > 0 ? "#ff5722" : tick["rate"] < 0 ? "#16baaa" : "";
+              tick["rate"] > 0
+                ? "#ff5722"
+                : tick["rate"] < 0
+                ? "#16baaa"
+                : "#999999";
             $('.zx-tick-cell[data-code="' + tick["code"] + '"]').each(
               function () {
                 let $cell = $(this);
@@ -143,12 +318,17 @@ var ZiXuan = (function () {
                 })[0];
                 if (!col) return;
                 $cell.text(fmt_tick_value(col, tick[col.key]));
-                // 涨跌幅/现价按涨跌着色，其余列跟随同色（涨跌感一致）
-                if (sign_color) $cell.css("color", sign_color);
+                // 涨跌幅列平盘显示灰色；涨/跌时现价等列跟随同色（保持原有效果）
+                let cell_color =
+                  col.key === "rate" || tick["rate"] > 0 || tick["rate"] < 0
+                    ? sign_color
+                    : "";
+                if (cell_color) $cell.css("color", cell_color);
                 else $cell.css("color", "");
               }
             );
           }
+          adjust_zx_col_widths();
           let now_trading = ticks["now_trading"];
           if (now_trading !== true) {
             // 非交易时段：停止轮询省请求；页面开着到开盘时间会在下次
@@ -215,7 +395,8 @@ var ZiXuan = (function () {
         // 虚拟分组"全部"：聚合视图，不可增删/排序/着色，仅可查看与打开资讯
         var isAll = ZiXuan.zx_group === "全部";
         var code_show_tpl = laytpl(
-          "<div style='color:{{= d.color }}' class='layui-font-14'>{{= d.name }}</div><div class='layui-font-12 layui-font-gray'>{{= d.code }}</div>"
+          "<div style='color:{{= d.color }}' class='layui-font-14 zx-stock-name' title='{{= d.name }}'>{{= d.name }}</div>" +
+            "<div class='layui-font-12 layui-font-gray zx-stock-code' title='{{= d.code }}'>{{= d.code }}</div>"
         );
         // 动态构建数据列：标的列 fixed 左侧冻结，勾选的数据列按序追加，
         // 列总宽超出容器自动横向滚动（可左右拖动查看）
@@ -226,6 +407,8 @@ var ZiXuan = (function () {
             title: "标的",
             sort: false,
             fixed: "left",
+            width: 160,
+            align: "center",
             templet: function (d) {
               return (
                 code_show_tpl.render({
@@ -288,17 +471,29 @@ var ZiXuan = (function () {
           page: false,
           className: "layui-font-12 zx-stocks-table",
           size: "sm",
-          lineStyle: "height: 52px;",
           loading: true,
           // 空分组给出引导文案（layui 默认"暂无数据"语义歧义：像加载失败）
           text: {
             none: '该分组暂无自选股<br><span class="layui-font-12 layui-font-gray">搜索代码后点击右侧 ＋ 添加</span>',
           },
           cols: [cols],
-          done: function () {
+          done: function (res) {
+            var count = res && res.count ? res.count : 0;
+            adjust_zx_col_widths();
+            adjust_zx_table_height(count);
+            setTimeout(function () {
+              adjust_zx_table_height(count);
+            }, 0);
             ZiXuan.stocks_update_rate();
           },
         });
+        $(window)
+          .off("resize.zx_table_height")
+          .on("resize.zx_table_height", function () {
+            setTimeout(function () {
+              adjust_zx_table_height(zx_stock_count);
+            }, 0);
+          });
         // 行单击事件( 双击事件为: rowDouble )
         table.on("row(table_zixuan_list)", function (obj) {
           const data = obj.data; // 获取当前行数据
@@ -939,9 +1134,9 @@ var ZiXuan = (function () {
               // "全部"为虚拟聚合分组：不可改名/清空/删除（自动聚合所有分组，随其余分组变动）
               if (g.name === "全部") {
                 rows +=
-                  "<tr><td style='padding:5px 8px;'>" +
+                  "<tr><td style='padding:5px 8px;white-space:nowrap;'>" +
                   g.name +
-                  "</td><td style='padding:5px 8px;text-align:right;'>" +
+                  "</td><td style='padding:5px 8px;text-align:center;white-space:nowrap;'>" +
                   '<span class="layui-font-12 layui-font-gray">自动聚合所有分组</span>' +
                   "</td></tr>";
                 return;
@@ -955,10 +1150,10 @@ var ZiXuan = (function () {
               rows +=
                 "<tr draggable='true' data-group='" +
                 g.name +
-                "'><td style='padding:5px 8px;cursor:grab;' title='按住拖动调整顺序'>" +
+                "'><td style='padding:5px 8px;cursor:grab;white-space:nowrap;' title='按住拖动调整顺序'>" +
                 '<i class="layui-icon layui-icon-app" style="margin-right:6px;color:#999;"></i>' +
                 nameHtml +
-                "</td><td style='padding:5px 8px;text-align:right;white-space:nowrap;'>" +
+                "</td><td style='padding:5px 8px;text-align:center;white-space:nowrap;'>" +
                 "<button class='layui-btn layui-btn-xs layui-btn-primary' data-act='top' data-group='" +
                 g.name +
                 "'>置顶</button> " +
@@ -989,12 +1184,12 @@ var ZiXuan = (function () {
               ioGroups += "<option value='" + g.name + "'>" + g.name + "</option>";
             });
             var html =
-              '<div style="padding:12px 16px;min-width:360px;">' +
+              '<div style="padding:12px 16px;min-width:520px;">' +
               '<div style="display:flex;margin-bottom:10px;">' +
               '<input id="zx_mgr_new" class="layui-input" placeholder="新分组名称" style="flex:1;margin-right:8px;">' +
               '<button class="layui-btn layui-btn-sm" id="zx_mgr_add">新建分组</button></div>' +
               '<div class="layui-font-12 layui-font-gray" style="margin-bottom:4px;">提示：按住分组行可上下拖动调整显示顺序</div>' +
-              "<table class='layui-table' style='margin:0;'><thead><tr><th>分组</th><th style='text-align:right;'>操作</th></tr></thead><tbody>" +
+              "<table class='layui-table' style='margin:0;'><thead><tr><th style='white-space:nowrap;'>分组</th><th style='text-align:center;white-space:nowrap;'>操作</th></tr></thead><tbody>" +
               rows +
               "</tbody></table>" +
               '<hr class="layui-border-black">' +
@@ -1012,7 +1207,7 @@ var ZiXuan = (function () {
                 title: "分组管理",
                 content: html,
                 shade: 0.2,
-                area: ["420px", "auto"],
+                area: ["560px", "auto"],
                 success: function () {
                   setTimeout(bindEvents, 0);
                 },

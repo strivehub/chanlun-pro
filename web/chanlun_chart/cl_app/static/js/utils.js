@@ -1,5 +1,6 @@
 var Utils = (function () {
   var THS_BAR_VISIBLE_KEY = "ths_bar_visible";
+  var FIXBAR_POS_KEY = "zx_fixbar_pos";
 
   // 同花顺底部条默认显示
   function ths_bar_visible() {
@@ -27,6 +28,113 @@ var Utils = (function () {
     Utils.set_local_data(THS_BAR_VISIBLE_KEY, !ths_bar_visible());
     apply_ths_bar_visible();
     sync_ths_bar_button();
+  }
+
+  function get_saved_fixbar_pos() {
+    try {
+      var raw = localStorage.getItem(FIXBAR_POS_KEY);
+      if (!raw) return null;
+      var pos = JSON.parse(raw);
+      if (typeof pos.left === "number" && typeof pos.top === "number") {
+        return pos;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function set_fixbar_pos(left, top) {
+    var bar = document.querySelector(".layui-fixbar");
+    if (!bar) return;
+    var maxLeft = Math.max(0, window.innerWidth - bar.offsetWidth);
+    var maxTop = Math.max(0, window.innerHeight - bar.offsetHeight);
+    left = Math.max(0, Math.min(left, maxLeft));
+    top = Math.max(0, Math.min(top, maxTop));
+    bar.style.left = left + "px";
+    bar.style.top = top + "px";
+    bar.style.right = "auto";
+    bar.style.bottom = "auto";
+  }
+
+  function init_fixbar_drag() {
+    var bar = document.querySelector(".layui-fixbar");
+    if (!bar) {
+      setTimeout(init_fixbar_drag, 50);
+      return;
+    }
+    if (bar.getAttribute("data-zx-drag-bound")) return;
+    bar.setAttribute("data-zx-drag-bound", "1");
+
+    var saved = get_saved_fixbar_pos();
+    if (saved) set_fixbar_pos(saved.left, saved.top);
+
+    var drag = null;
+    var suppressClick = false;
+
+    bar.addEventListener("pointerdown", function (e) {
+      if (e.button !== undefined && e.button !== 0) return;
+      var rect = bar.getBoundingClientRect();
+      drag = {
+        startX: e.clientX,
+        startY: e.clientY,
+        left: rect.left,
+        top: rect.top,
+        moved: false,
+        pointerId: e.pointerId,
+      };
+    });
+
+    bar.addEventListener("pointermove", function (e) {
+      if (!drag) return;
+      var dx = e.clientX - drag.startX;
+      var dy = e.clientY - drag.startY;
+      if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 5) return;
+      if (!drag.moved) {
+        drag.moved = true;
+        try {
+          bar.setPointerCapture(e.pointerId);
+        } catch (err) {}
+      }
+      e.preventDefault();
+      set_fixbar_pos(drag.left + dx, drag.top + dy);
+    });
+
+    function end_drag(e) {
+      if (!drag) return;
+      if (drag.moved) {
+        var rect = bar.getBoundingClientRect();
+        try {
+          localStorage.setItem(
+            FIXBAR_POS_KEY,
+            JSON.stringify({ left: rect.left, top: rect.top })
+          );
+        } catch (err) {}
+        suppressClick = true;
+        setTimeout(function () {
+          suppressClick = false;
+        }, 0);
+      }
+      try {
+        bar.releasePointerCapture(drag.pointerId);
+      } catch (err) {}
+      drag = null;
+    }
+
+    bar.addEventListener("pointerup", end_drag);
+    bar.addEventListener("pointercancel", end_drag);
+    bar.addEventListener(
+      "click",
+      function (e) {
+        if (!suppressClick) return;
+        e.preventDefault();
+        e.stopPropagation();
+      },
+      true
+    );
+
+    window.addEventListener("resize", function () {
+      var pos = get_saved_fixbar_pos();
+      if (pos) set_fixbar_pos(pos.left, pos.top);
+    });
   }
 
   return {
@@ -116,6 +224,7 @@ var Utils = (function () {
                 fixed_li
                   .removeClass("layui-icon-spread-left")
                   .addClass("layui-icon-shrink-right");
+                $("body").addClass("zx-menu-hidden");
                 $("#chart_menu").hide();
                 $("#chart_container")
                   .removeClass("layui-col-xs10 layui-col-sm10 layui-col-md10")
@@ -124,6 +233,7 @@ var Utils = (function () {
                 fixed_li
                   .removeClass("layui-icon-shrink-right")
                   .addClass("layui-icon-spread-left");
+                $("body").removeClass("zx-menu-hidden");
                 $("#chart_menu").show();
                 $("#chart_container")
                   .removeClass("layui-col-xs12 layui-col-sm12 layui-col-md12")
@@ -135,6 +245,7 @@ var Utils = (function () {
           },
         });
         sync_ths_bar_button();
+        init_fixbar_drag();
       });
     },
   };

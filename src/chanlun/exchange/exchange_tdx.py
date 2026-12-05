@@ -418,6 +418,22 @@ class ExchangeTDX(Exchange):
         }
 
     def ticks(self, codes: list[str]) -> dict[str, Tick]:
+        try:
+            return self._ticks_once(codes)
+        except TdxConnectionError:
+            print("连接失败，重新选择最优服务器")
+            self.reset_tdx_ip()
+            try:
+                return self._ticks_once(codes)
+            except Exception as e:  # noqa: BLE001
+                print(f"获取行情失败: {e!s}")
+                return {}
+        except Exception as e:  # noqa: BLE001
+            print(f"获取行情失败: {e!s}")
+            print(traceback.format_exc())
+            return {}
+
+    def _ticks_once(self, codes: list[str]) -> dict[str, Tick]:
         ticks = {}
         if len(codes) == 0:
             return ticks

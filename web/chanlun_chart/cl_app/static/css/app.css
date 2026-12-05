@@ -44,6 +44,116 @@
   background-color: #ffffff;
 }
 
+/* 右侧面板保证最小可用宽度，图表区同步让位，避免平板下被压到不可用 */
+#chart_container {
+  width: calc(100% - max(16.6667%, 360px)) !important;
+}
+
+#chart_menu {
+  width: max(16.6667%, 360px) !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}
+
+/* 底部“收起右侧栏”时让图表真正铺满 */
+body.zx-menu-hidden #chart_container {
+  width: 100% !important;
+}
+
+body.zx-menu-hidden #chart_menu {
+  display: none !important;
+}
+
+.zixuan-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin: 0;
+}
+
+.zixuan-toolbar .layui-form-mid {
+  padding: 0 !important;
+  margin: 0;
+  float: none;
+}
+
+.zixuan-toolbar .layui-btn {
+  margin: 0;
+}
+
+.zixuan-group-select {
+  flex: 0 0 30%;
+  width: 30% !important;
+  margin: 0;
+}
+
+.zixuan-toolbar .zixuan-group-select {
+  margin: 0;
+}
+
+.zixuan-group-select .layui-form-select dl {
+  width: auto;
+  min-width: 100%;
+  white-space: nowrap;
+}
+
+.zixuan-group-select .layui-form-select dd {
+  white-space: nowrap;
+}
+
+.zixuan-form-bg .layui-form-item {
+  margin-bottom: 0 !important;
+}
+
+.zixuan-form-bg .layui-form-item > .layui-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin: 0;
+}
+
+.zixuan-form-bg .layui-form-item > .layui-inline > .layui-input-inline {
+  flex: 0 0 30% !important;
+  width: 30% !important;
+  float: none !important;
+  margin: 0 !important;
+}
+
+.zixuan-form-bg .layui-form-item > .layui-inline > .layui-form-mid {
+  margin: 0;
+  float: none !important;
+}
+
+.zixuan-form-bg
+  .layui-form-item
+  > .layui-inline
+  > .layui-form-mid
+  .layui-btn {
+  margin: 0;
+}
+
+.zixuan-form-bg
+  .layui-form-item
+  > .layui-inline
+  > .layui-input-inline
+  .layui-form-select
+  dl {
+  width: auto;
+  min-width: 100%;
+  white-space: nowrap;
+}
+
+.zixuan-form-bg
+  .layui-form-item
+  > .layui-inline
+  > .layui-input-inline
+  .layui-form-select
+  dd {
+  white-space: nowrap;
+}
+
 /* 搜索结果项右侧"＋"加入自选按钮（P0-2：裸字符不可识别，圆形边框化） */
 .zx-search-add {
   display: inline-block;
@@ -72,8 +182,67 @@
 /* 自选列表行 hover 显示的"✕"移除入口（P1-2：右键"删除"的显性化）
    绝对定位不占行布局，默认隐藏，hover 该行时浮现
    作用域：render_zixuan_stocks 的 table.render 配置了 className "zx-stocks-table" */
-.zx-stocks-table .laytable-cell {
+.zx-stocks-table .layui-table-cell {
   position: relative;
+}
+
+/* 表头 + 所有数据统一 15px（覆盖 layui-font-12/14 工具类） */
+.zx-stocks-table .zx-stock-name,
+.zx-stocks-table .zx-stock-code,
+.zx-stocks-table .layui-font-12,
+.zx-stocks-table .layui-font-14 {
+  font-size: 15px !important;
+}
+
+.zx-stocks-table .zx-stock-name {
+  width: 100%;
+  text-align: center;
+  font-size: 15px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.zx-stocks-table .zx-stock-code {
+  width: 100%;
+  text-align: center;
+  font-size: 15px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 所有单元格上下左右居中；行高随内容自适应 */
+.zx-stocks-table .layui-table-body .layui-table-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: auto !important;
+  min-height: 40px;
+  padding: 2px 8px !important;
+  font-size: 15px;
+  line-height: 20px;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.zx-stocks-table .layui-table-header .layui-table-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px !important;
+  font-size: 15px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.zx-stocks-table th,
+.zx-stocks-table td {
+  text-align: center !important;
+  vertical-align: middle;
 }
 
 .zx-row-del {
@@ -105,5 +274,48 @@
 
 .ai-analyse-div table, tr, td, th {
   border: #5f5f5f 1px solid;
+}
+
+#code_search .xm-body {
+  z-index: 2000;
+}
+
+/* 右下角固定按钮：默认右下角，可拖动，整体 60% 透明度 */
+.layui-fixbar {
+  opacity: 0.6;
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+
+.layui-fixbar li {
+  cursor: move;
+}
+
+/* 平板：加大工具栏触控高度，并让表格横向滑动更顺手 */
+@media (max-width: 1199px) {
+  .zixuan-form-bg .layui-btn-sm {
+    height: 36px;
+    line-height: 34px;
+    padding: 0 10px;
+  }
+
+  .zixuan-form-bg .layui-form-select .layui-input {
+    height: 36px;
+    line-height: 34px;
+  }
+
+  .zixuan-form-bg .layui-form-mid {
+    line-height: 36px;
+  }
+
+  .zx-stocks-table .layui-table-body .layui-table-cell {
+    min-height: 44px;
+  }
+
+  .zx-stocks-table .layui-table-main,
+  .zx-stocks-table .layui-table-body {
+    -webkit-overflow-scrolling: touch;
+  }
 }
 
