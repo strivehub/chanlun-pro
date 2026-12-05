@@ -232,6 +232,14 @@ class ChartManager {
   _showChartLoading() {
     const host = document.getElementById("tv_chart_container_" + this.id);
     if (!host) return;
+    if (window.BullLoading) {
+      if (this._chartLoadingHandle) return;
+      this._chartLoadingHandle = window.BullLoading.show("计算中…", {
+        container: host,
+        compact: true,
+      });
+      return;
+    }
     if (getComputedStyle(host).position === "static") {
       host.style.position = "relative";
     }
@@ -248,6 +256,10 @@ class ChartManager {
   }
 
   _hideChartLoading() {
+    if (this._chartLoadingHandle && window.BullLoading) {
+      window.BullLoading.hide(this._chartLoadingHandle);
+      this._chartLoadingHandle = null;
+    }
     if (this._chartLoadingEl) {
       this._chartLoadingEl.style.display = "none";
     }

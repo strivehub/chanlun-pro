@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh">
 <head>
-  <title>策略回测任务中心</title>
+  <title>绛栫暐鍥炴祴浠诲姟涓績</title>
   <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,minimum-scale=1.0" />
   <link rel="shortcut icon" href="{{ url_for('static', filename='favicon.ico') }}" />
   <link rel="stylesheet" href="{{ url_for('static', filename='css/layui.css') }}" />
@@ -12,19 +12,19 @@
   <div class="bt-task-wrap">
     <div class="layui-tab layui-tab-brief" lay-filter="btTaskTab">
       <ul class="layui-tab-title">
-        <li class="layui-this">任务列表</li>
-        <li>新建任务</li>
-        <li id="bt-result-tab-li">结果分析</li>
+        <li class="layui-this">浠诲姟鍒楄〃</li>
+        <li>鏂板缓浠诲姟</li>
+        <li id="bt-result-tab-li">缁撴灉鍒嗘瀽</li>
       </ul>
       <div class="layui-tab-content">
-        <!-- Tab1 任务列表 -->
+        <!-- Tab1 浠诲姟鍒楄〃 -->
         <div class="layui-tab-item layui-show">
           <div class="bt-toolbar">
             <button class="layui-btn layui-btn-sm" id="bt-btn-refresh">
-              <i class="layui-icon layui-icon-refresh"></i> 刷新
+              <i class="layui-icon layui-icon-refresh"></i> 鍒锋柊
             </button>
             <button class="layui-btn layui-btn-sm" id="bt-btn-goto-add">
-              <i class="layui-icon layui-icon-add-1"></i> 新建任务
+              <i class="layui-icon layui-icon-add-1"></i> 鏂板缓浠诲姟
             </button>
             <span class="bt-toolbar-hint" id="bt-list-hint"></span>
           </div>
@@ -32,43 +32,43 @@
             <table class="bt-task-table">
               <thead>
                 <tr>
-                  <th style="min-width:140px">任务名</th>
-                  <th>策略</th>
-                  <th>市场</th>
-                  <th>标的</th>
-                  <th>周期</th>
-                  <th style="min-width:170px">区间</th>
-                  <th style="min-width:120px">状态 / 进度</th>
-                  <th>总收益</th>
-                  <th>最大回撤</th>
-                  <th>胜率</th>
-                  <th>平仓数</th>
-                  <th>耗时</th>
-                  <th>创建时间</th>
-                  <th style="min-width:190px">操作</th>
+                  <th style="min-width:140px">浠诲姟鍚?/th>
+                  <th>绛栫暐</th>
+                  <th>甯傚満</th>
+                  <th>鏍囩殑</th>
+                  <th>鍛ㄦ湡</th>
+                  <th style="min-width:170px">鍖洪棿</th>
+                  <th style="min-width:120px">鐘舵€?/ 杩涘害</th>
+                  <th>鎬绘敹鐩?/th>
+                  <th>鏈€澶у洖鎾?/th>
+                  <th>鑳滅巼</th>
+                  <th>骞充粨鏁?/th>
+                  <th>鑰楁椂</th>
+                  <th>鍒涘缓鏃堕棿</th>
+                  <th style="min-width:190px">鎿嶄綔</th>
                 </tr>
               </thead>
               <tbody id="bt-task-tbody">
-                <tr><td colspan="14" class="bt-empty">加载中…</td></tr>
+                <tr><td colspan="14" class="bt-empty">鍔犺浇涓€?/td></tr>
               </tbody>
             </table>
           </div>
         </div>
 
-        <!-- Tab2 新建任务 -->
+        <!-- Tab2 鏂板缓浠诲姟 -->
         <div class="layui-tab-item">
           <div class="bt-add-layout">
           <form class="layui-form bt-add-form" id="bt-add-form" lay-filter="btAddForm">
             <div class="bt-form-row">
-              <label class="layui-form-label">任务名称</label>
+              <label class="layui-form-label">浠诲姟鍚嶇О</label>
               <div class="layui-input-block">
                 <input type="text" name="task_name" id="bt-f-task-name" autocomplete="off"
-                       class="layui-input" placeholder="留空则自动生成：策略_市场_日期" />
+                       class="layui-input" placeholder="鐣欑┖鍒欒嚜鍔ㄧ敓鎴愶細绛栫暐_甯傚満_鏃ユ湡" />
               </div>
             </div>
 
             <div class="bt-form-row">
-              <label class="layui-form-label"><em>*</em>策略</label>
+              <label class="layui-form-label"><em>*</em>绛栫暐</label>
               <div class="layui-input-block">
                 <select name="strategy_id" id="bt-f-strategy" lay-filter="btFStrategy"></select>
                 <div class="bt-strategy-memo" id="bt-strategy-memo">--</div>
@@ -76,70 +76,70 @@
             </div>
 
             <div class="bt-form-row">
-              <label class="layui-form-label"><em>*</em>回测模式</label>
+              <label class="layui-form-label"><em>*</em>鍥炴祴妯″紡</label>
               <div class="layui-input-block">
                 <select name="mode" id="bt-f-mode">
-                  <option value="trade">trade 交易模式（真实资金分配，指标全）</option>
-                  <option value="signal">signal 信号模式（固定金额开仓，快）</option>
+                  <option value="trade">trade 浜ゆ槗妯″紡锛堢湡瀹炶祫閲戝垎閰嶏紝鎸囨爣鍏級</option>
+                  <option value="signal">signal 淇″彿妯″紡锛堝浐瀹氶噾棰濆紑浠擄紝蹇級</option>
                 </select>
               </div>
             </div>
 
             <div class="bt-form-row">
-              <label class="layui-form-label"><em>*</em>市场</label>
+              <label class="layui-form-label"><em>*</em>甯傚満</label>
               <div class="layui-input-block">
                 <select name="market" id="bt-f-market" lay-filter="btFMarket">
-                  <option value="a">沪深A股</option>
-                  <option value="hk">港股</option>
-                  <option value="us">美股</option>
-                  <option value="futures">期货</option>
-                  <option value="currency">数字货币</option>
+                  <option value="a">娌繁A鑲?/option>
+                  <option value="hk">娓偂</option>
+                  <option value="us">缇庤偂</option>
+                  <option value="futures">鏈熻揣</option>
+                  <option value="currency">鏁板瓧璐у竵</option>
                 </select>
               </div>
             </div>
 
             <div class="bt-form-row">
-              <label class="layui-form-label"><em>*</em>标的代码</label>
+              <label class="layui-form-label"><em>*</em>鏍囩殑浠ｇ爜</label>
               <div class="layui-input-block bt-codes-wrap">
                 <input type="text" name="codes" id="bt-f-codes" autocomplete="off"
-                       class="layui-input" placeholder="逗号分隔，如：SH.600519,SH.000001；输入简称/拼音首字母自动联想" />
+                       class="layui-input" placeholder="閫楀彿鍒嗛殧锛屽锛歋H.600519,SH.000001锛涜緭鍏ョ畝绉?鎷奸煶棣栧瓧姣嶈嚜鍔ㄨ仈鎯? />
                 <div class="bt-codes-suggest" id="bt-codes-suggest"></div>
-                <div class="bt-field-hint">行情需已入库（回测从本地DB回放），如 SH.600519；基准代码默认取市场指数，可用输入框下方的基准代码项覆盖</div>
+                <div class="bt-field-hint">琛屾儏闇€宸插叆搴擄紙鍥炴祴浠庢湰鍦癉B鍥炴斁锛夛紝濡?SH.600519锛涘熀鍑嗕唬鐮侀粯璁ゅ彇甯傚満鎸囨暟锛屽彲鐢ㄨ緭鍏ユ涓嬫柟鐨勫熀鍑嗕唬鐮侀」瑕嗙洊</div>
               </div>
             </div>
 
             <div class="bt-form-row">
-              <label class="layui-form-label"><em>*</em>回测周期</label>
+              <label class="layui-form-label"><em>*</em>鍥炴祴鍛ㄦ湡</label>
               <div class="layui-input-block" id="bt-freq-box"></div>
-              <div class="bt-field-hint bt-freq-hint">可多选；回测循环周期取最小周期</div>
+              <div class="bt-field-hint bt-freq-hint">鍙閫夛紱鍥炴祴寰幆鍛ㄦ湡鍙栨渶灏忓懆鏈?/div>
             </div>
 
             <div class="bt-form-row">
-              <label class="layui-form-label"><em>*</em>起止日期</label>
+              <label class="layui-form-label"><em>*</em>璧锋鏃ユ湡</label>
               <div class="layui-input-inline">
                 <input type="text" name="start_datetime" id="bt-f-start" autocomplete="off"
-                       class="layui-input" placeholder="开始日期" readonly />
+                       class="layui-input" placeholder="寮€濮嬫棩鏈? readonly />
               </div>
               <div class="layui-form-mid">-</div>
               <div class="layui-input-inline">
                 <input type="text" name="end_datetime" id="bt-f-end" autocomplete="off"
-                       class="layui-input" placeholder="结束日期" readonly />
+                       class="layui-input" placeholder="缁撴潫鏃ユ湡" readonly />
               </div>
               <div class="bt-quick-dates" id="bt-quick-dates">
-                <span class="bt-quick-date" data-months="1">近1月</span>
-                <span class="bt-quick-date" data-months="3">近3月</span>
-                <span class="bt-quick-date" data-months="6">近半年</span>
-                <span class="bt-quick-date" data-months="12">近1年</span>
+                <span class="bt-quick-date" data-months="1">杩?鏈?/span>
+                <span class="bt-quick-date" data-months="3">杩?鏈?/span>
+                <span class="bt-quick-date" data-months="6">杩戝崐骞?/span>
+                <span class="bt-quick-date" data-months="12">杩?骞?/span>
               </div>
             </div>
 
             <div class="bt-form-row">
-              <label class="layui-form-label">初始资金</label>
+              <label class="layui-form-label">鍒濆璧勯噾</label>
               <div class="layui-input-inline">
                 <input type="number" name="init_balance" id="bt-f-balance" value="1000000"
                        class="layui-input" min="10000" step="10000" />
               </div>
-              <label class="layui-form-label">手续费率</label>
+              <label class="layui-form-label">鎵嬬画璐圭巼</label>
               <div class="layui-input-inline">
                 <input type="number" name="fee_rate" id="bt-f-fee" value="0.0005"
                        class="layui-input" min="0" step="0.0001" />
@@ -147,76 +147,76 @@
             </div>
 
             <div class="bt-form-row">
-              <label class="layui-form-label">最大持仓</label>
+              <label class="layui-form-label">鏈€澶ф寔浠?/label>
               <div class="layui-input-inline">
                 <input type="number" name="max_pos" id="bt-f-maxpos" value="5"
                        class="layui-input" min="1" max="50" />
               </div>
-              <label class="layui-form-label">买入时机</label>
+              <label class="layui-form-label">涔板叆鏃舵満</label>
               <div class="layui-input-inline">
                 <select name="buy_delay_mode" id="bt-f-delay">
-                  <option value="confirm_next">确认日后一根K线买入（默认，规避未来函数）</option>
-                  <option value="signal_next">信号出现后一根K线买入</option>
-                  <option value="immediate">信号当根K线立即买入</option>
+                  <option value="confirm_next">纭鏃ュ悗涓€鏍筀绾夸拱鍏ワ紙榛樿锛岃閬挎湭鏉ュ嚱鏁帮級</option>
+                  <option value="signal_next">淇″彿鍑虹幇鍚庝竴鏍筀绾夸拱鍏?/option>
+                  <option value="immediate">淇″彿褰撴牴K绾跨珛鍗充拱鍏?/option>
                 </select>
               </div>
             </div>
 
             <div class="bt-form-row">
-              <label class="layui-form-label">止损(%)</label>
+              <label class="layui-form-label">姝㈡崯(%)</label>
               <div class="layui-input-inline">
                 <input type="number" name="stop_loss_pct" id="bt-f-stop-loss" autocomplete="off"
-                       class="layui-input" min="0" step="0.5" placeholder="留空不启用" />
+                       class="layui-input" min="0" step="0.5" placeholder="鐣欑┖涓嶅惎鐢? />
               </div>
-              <label class="layui-form-label">止盈(%)</label>
+              <label class="layui-form-label">姝㈢泩(%)</label>
               <div class="layui-input-inline">
                 <input type="number" name="take_profit_pct" id="bt-f-take-profit" autocomplete="off"
-                       class="layui-input" min="0" step="0.5" placeholder="留空不启用" />
+                       class="layui-input" min="0" step="0.5" placeholder="鐣欑┖涓嶅惎鐢? />
               </div>
-              <label class="layui-form-label">最长持仓</label>
+              <label class="layui-form-label">鏈€闀挎寔浠?/label>
               <div class="layui-input-inline">
                 <input type="number" name="max_hold_days" id="bt-f-max-hold-days" autocomplete="off"
-                       class="layui-input" min="1" step="1" placeholder="天数，留空不启用" />
+                       class="layui-input" min="1" step="1" placeholder="澶╂暟锛岀暀绌轰笉鍚敤" />
               </div>
-              <div class="bt-field-hint">任务级风控：持仓浮亏达到止损%、浮盈达到止盈% 或持仓超过最长天数时强制平仓；三项均留空则不启用</div>
+              <div class="bt-field-hint">浠诲姟绾ч鎺э細鎸佷粨娴簭杈惧埌姝㈡崯%銆佹诞鐩堣揪鍒版鐩? 鎴栨寔浠撹秴杩囨渶闀垮ぉ鏁版椂寮哄埗骞充粨锛涗笁椤瑰潎鐣欑┖鍒欎笉鍚敤</div>
             </div>
 
             <div class="bt-form-row">
-              <label class="layui-form-label">基准代码</label>
+              <label class="layui-form-label">鍩哄噯浠ｇ爜</label>
               <div class="layui-input-block">
                 <input type="text" name="base_code" id="bt-f-base-code" autocomplete="off"
-                       class="layui-input" placeholder="留空使用市场默认指数（循环时间列表来源）" />
+                       class="layui-input" placeholder="鐣欑┖浣跨敤甯傚満榛樿鎸囨暟锛堝惊鐜椂闂村垪琛ㄦ潵婧愶級" />
               </div>
             </div>
 
             <div class="bt-form-row">
-              <label class="layui-form-label">缠论配置</label>
+              <label class="layui-form-label">缂犺閰嶇疆</label>
               <div class="layui-input-block">
                 <select name="cl_preset" id="bt-f-cl-preset" lay-filter="btFClPreset">
-                  <option value="common">市场通用配置（与图表页「设置」一致，推荐）</option>
-                  <option value="std_old">标准老笔（作者默认值，忽略图表页设置）</option>
-                  <option value="std_new">标准新笔（bi_type_new，忽略图表页设置）</option>
-                  <option value="custom">自定义 JSON（高级）</option>
+                  <option value="common">甯傚満閫氱敤閰嶇疆锛堜笌鍥捐〃椤点€岃缃€嶄竴鑷达紝鎺ㄨ崘锛?/option>
+                  <option value="std_old">鏍囧噯鑰佺瑪锛堜綔鑰呴粯璁ゅ€硷紝蹇界暐鍥捐〃椤佃缃級</option>
+                  <option value="std_new">鏍囧噯鏂扮瑪锛坆i_type_new锛屽拷鐣ュ浘琛ㄩ〉璁剧疆锛?/option>
+                  <option value="custom">鑷畾涔?JSON锛堥珮绾э級</option>
                 </select>
                 <textarea name="cl_config" id="bt-f-cl-config" class="layui-textarea bt-cl-custom"
-                          placeholder='粘贴 JSON 覆盖缠论计算参数，如：{"bi_type": "bi_type_new"}'></textarea>
+                          placeholder='绮樿创 JSON 瑕嗙洊缂犺璁＄畻鍙傛暟锛屽锛歿"bi_type": "bi_type_new"}'></textarea>
                 <div class="bt-field-hint">
-                  缠论配置控制回测中 K线 → 分型 → 笔 → 线段 → 中枢 → 买卖点的计算方式，策略信号全部来自这些结构；未配置的项自动用引擎默认值补全。
+                  缂犺閰嶇疆鎺у埗鍥炴祴涓?K绾?鈫?鍒嗗瀷 鈫?绗?鈫?绾挎 鈫?涓灑 鈫?涔板崠鐐圭殑璁＄畻鏂瑰紡锛岀瓥鐣ヤ俊鍙峰叏閮ㄦ潵鑷繖浜涚粨鏋勶紱鏈厤缃殑椤硅嚜鍔ㄧ敤寮曟搸榛樿鍊艰ˉ鍏ㄣ€?
                 </div>
                 <details class="bt-cl-docs">
-                  <summary>查看常用配置项说明</summary>
+                  <summary>鏌ョ湅甯哥敤閰嶇疆椤硅鏄?/summary>
                   <table class="bt-cl-docs-table">
-                    <thead><tr><th>配置项</th><th>可选值</th><th>说明</th></tr></thead>
+                    <thead><tr><th>閰嶇疆椤?/th><th>鍙€夊€?/th><th>璇存槑</th></tr></thead>
                     <tbody>
-                      <tr><td>bi_type</td><td>bi_type_old / bi_type_new</td><td>老笔（默认）按标准笔规则划分，新笔按缠中说禅原文笔规则</td></tr>
-                      <tr><td>bi_bzh</td><td>bi_bzh_yes / bi_bzh_no</td><td>笔是否进行包含关系标准化处理</td></tr>
-                      <tr><td>fx_qy</td><td>fx_qy_three / fx_qy_middle</td><td>分型区间取哪根K线：三根缠论K线 / 中间一根</td></tr>
-                      <tr><td>fx_bh</td><td>fx_bh_yes / fx_bh_dingdi / fx_bh_diding / fx_bh_no</td><td>顶底分型的包含关系约束严格程度（yes 最宽松）</td></tr>
-                      <tr><td>xd_qj</td><td>xd_qj_dd / xd_qj_ck / xd_qj_k</td><td>线段区间取值：顶底点 / 缠论K线高低 / 原始K线高低</td></tr>
-                      <tr><td>zs_cd</td><td>zs_cd_three / zs_cd_more</td><td>中枢区间依据：前三段重叠 / 全部段重叠</td></tr>
-                      <tr><td>cl_mmd_cal_qs_1mmd</td><td>1 / 0</td><td>两中枢及以上趋势背驰是否产生一类买卖点</td></tr>
-                      <tr><td>cl_mmd_cal_not_in_zs_3mmd</td><td>1 / 0</td><td>回调不进中枢是否产生三类买卖点</td></tr>
-                      <tr><td>idx_macd_fast / slow / signal</td><td>数字</td><td>MACD 参数，影响背驰力度判断（默认 12/26/9）</td></tr>
+                      <tr><td>bi_type</td><td>bi_type_old / bi_type_new</td><td>鑰佺瑪锛堥粯璁わ級鎸夋爣鍑嗙瑪瑙勫垯鍒掑垎锛屾柊绗旀寜缂犱腑璇寸鍘熸枃绗旇鍒?/td></tr>
+                      <tr><td>bi_bzh</td><td>bi_bzh_yes / bi_bzh_no</td><td>绗旀槸鍚﹁繘琛屽寘鍚叧绯绘爣鍑嗗寲澶勭悊</td></tr>
+                      <tr><td>fx_qy</td><td>fx_qy_three / fx_qy_middle</td><td>鍒嗗瀷鍖洪棿鍙栧摢鏍筀绾匡細涓夋牴缂犺K绾?/ 涓棿涓€鏍?/td></tr>
+                      <tr><td>fx_bh</td><td>fx_bh_yes / fx_bh_dingdi / fx_bh_diding / fx_bh_no</td><td>椤跺簳鍒嗗瀷鐨勫寘鍚叧绯荤害鏉熶弗鏍肩▼搴︼紙yes 鏈€瀹芥澗锛?/td></tr>
+                      <tr><td>xd_qj</td><td>xd_qj_dd / xd_qj_ck / xd_qj_k</td><td>绾挎鍖洪棿鍙栧€硷細椤跺簳鐐?/ 缂犺K绾块珮浣?/ 鍘熷K绾块珮浣?/td></tr>
+                      <tr><td>zs_cd</td><td>zs_cd_three / zs_cd_more</td><td>涓灑鍖洪棿渚濇嵁锛氬墠涓夋閲嶅彔 / 鍏ㄩ儴娈甸噸鍙?/td></tr>
+                      <tr><td>cl_mmd_cal_qs_1mmd</td><td>1 / 0</td><td>涓や腑鏋㈠強浠ヤ笂瓒嬪娍鑳岄┌鏄惁浜х敓涓€绫讳拱鍗栫偣</td></tr>
+                      <tr><td>cl_mmd_cal_not_in_zs_3mmd</td><td>1 / 0</td><td>鍥炶皟涓嶈繘涓灑鏄惁浜х敓涓夌被涔板崠鐐?/td></tr>
+                      <tr><td>idx_macd_fast / slow / signal</td><td>鏁板瓧</td><td>MACD 鍙傛暟锛屽奖鍝嶈儗椹板姏搴﹀垽鏂紙榛樿 12/26/9锛?/td></tr>
                     </tbody>
                   </table>
                 </details>
@@ -225,7 +225,7 @@
 
             <div class="bt-form-row">
               <div class="layui-input-block">
-                <button type="button" class="layui-btn" id="bt-btn-submit-add">提交任务</button>
+                <button type="button" class="layui-btn" id="bt-btn-submit-add">鎻愪氦浠诲姟</button>
                 <span class="bt-add-msg" id="bt-add-msg"></span>
               </div>
             </div>
@@ -234,57 +234,57 @@
           </div>
         </div>
 
-        <!-- Tab3 结果分析（P4 组件填充） -->
+        <!-- Tab3 缁撴灉鍒嗘瀽锛圥4 缁勪欢濉厖锛?-->
         <div class="layui-tab-item">
           <div id="bt-result-placeholder" class="bt-result-placeholder">
-            在「任务列表」中对已完成的任务点「查看结果」加载分析
+            鍦ㄣ€屼换鍔″垪琛ㄣ€嶄腑瀵瑰凡瀹屾垚鐨勪换鍔＄偣銆屾煡鐪嬬粨鏋溿€嶅姞杞藉垎鏋?
           </div>
           <div id="bt-result-body" style="display:none">
             <div class="bt-result-head">
               <span id="bt-result-title" class="bt-result-title"></span>
               <button class="layui-btn layui-btn-sm layui-btn-primary" id="bt-result-back">
-                <i class="layui-icon layui-icon-return"></i> 返回列表
+                <i class="layui-icon layui-icon-return"></i> 杩斿洖鍒楄〃
               </button>
             </div>
-            <!-- 指标卡片 -->
+            <!-- 鎸囨爣鍗＄墖 -->
             <div class="bt-stat-cards" id="bt-result-cards"></div>
-            <!-- 资金曲线 -->
+            <!-- 璧勯噾鏇茬嚎 -->
             <div class="bt-result-block">
-              <div class="bt-block-title">资金曲线</div>
+              <div class="bt-block-title">璧勯噾鏇茬嚎</div>
               <div id="bt-equity-chart" class="bt-equity-chart"></div>
             </div>
-            <!-- 买卖点分类统计 -->
+            <!-- 涔板崠鐐瑰垎绫荤粺璁?-->
             <div class="bt-result-block">
-              <div class="bt-block-title">买卖点分类统计</div>
+              <div class="bt-block-title">涔板崠鐐瑰垎绫荤粺璁?/div>
               <div class="bt-table-scroll">
                 <table class="bt-task-table" id="bt-mmd-table">
                   <thead>
                     <tr>
-                      <th>买卖点</th><th>交易数</th><th>盈利数</th><th>亏损数</th>
-                      <th>胜率</th><th>盈利金额</th><th>亏损金额</th><th>净盈亏</th><th>盈亏比</th>
+                      <th>涔板崠鐐?/th><th>浜ゆ槗鏁?/th><th>鐩堝埄鏁?/th><th>浜忔崯鏁?/th>
+                      <th>鑳滅巼</th><th>鐩堝埄閲戦</th><th>浜忔崯閲戦</th><th>鍑€鐩堜簭</th><th>鐩堜簭姣?/th>
                     </tr>
                   </thead>
                   <tbody id="bt-mmd-tbody"></tbody>
                 </table>
               </div>
             </div>
-            <!-- 持仓明细（服务端分页） -->
+            <!-- 鎸佷粨鏄庣粏锛堟湇鍔＄鍒嗛〉锛?-->
             <div class="bt-result-block">
               <div class="bt-block-title">
-                持仓明细
+                鎸佷粨鏄庣粏
                 <span class="bt-block-ops">
                   <input type="text" id="bt-pos-code-filter" class="layui-input"
-                         placeholder="按代码过滤，如 SH.600519" style="display:inline-block;width:160px" />
-                  <button class="layui-btn layui-btn-xs" id="bt-pos-filter-btn">过滤</button>
+                         placeholder="鎸変唬鐮佽繃婊わ紝濡?SH.600519" style="display:inline-block;width:160px" />
+                  <button class="layui-btn layui-btn-xs" id="bt-pos-filter-btn">杩囨护</button>
                 </span>
               </div>
               <div class="bt-table-scroll">
                 <table class="bt-task-table">
                   <thead>
                     <tr>
-                      <th>代码</th><th>买卖点</th><th>方向</th><th>开仓时间</th><th>开仓理由</th>
-                      <th>开仓价</th><th>平仓时间</th><th>平仓价</th><th>平仓理由</th>
-                      <th>数量</th><th>盈亏</th><th>盈亏%</th><th>最大浮盈%</th><th>最大浮亏%</th><th>手续费</th>
+                      <th>浠ｇ爜</th><th>涔板崠鐐?/th><th>鏂瑰悜</th><th>寮€浠撴椂闂?/th><th>寮€浠撶悊鐢?/th>
+                      <th>寮€浠撲环</th><th>骞充粨鏃堕棿</th><th>骞充粨浠?/th><th>骞充粨鐞嗙敱</th>
+                      <th>鏁伴噺</th><th>鐩堜簭</th><th>鐩堜簭%</th><th>鏈€澶ф诞鐩?</th><th>鏈€澶ф诞浜?</th><th>鎵嬬画璐?/th>
                     </tr>
                   </thead>
                   <tbody id="bt-pos-tbody"></tbody>
@@ -292,31 +292,31 @@
               </div>
               <div class="bt-pager" id="bt-pos-pager"></div>
             </div>
-            <!-- 订单明细（可折叠） -->
+            <!-- 璁㈠崟鏄庣粏锛堝彲鎶樺彔锛?-->
             <div class="bt-result-block">
               <div class="bt-block-title bt-foldable" id="bt-orders-fold">
-                订单明细 <i class="layui-icon layui-icon-right"></i>
+                璁㈠崟鏄庣粏 <i class="layui-icon layui-icon-right"></i>
               </div>
               <div class="bt-table-scroll" id="bt-orders-body" style="display:none">
                 <table class="bt-task-table">
                   <thead>
                     <tr>
-                      <th>代码</th><th>订单号</th><th>操作</th><th>买卖点</th><th>时间</th>
-                      <th>价格</th><th>数量</th><th>手续费</th><th>信息</th>
+                      <th>浠ｇ爜</th><th>璁㈠崟鍙?/th><th>鎿嶄綔</th><th>涔板崠鐐?/th><th>鏃堕棿</th>
+                      <th>浠锋牸</th><th>鏁伴噺</th><th>鎵嬬画璐?/th><th>淇℃伅</th>
                     </tr>
                   </thead>
                   <tbody id="bt-orders-tbody"></tbody>
                 </table>
               </div>
             </div>
-            <!-- K线复核 -->
+            <!-- K绾垮鏍?-->
             <div class="bt-result-block">
               <div class="bt-block-title">
-                K线复核
+                K绾垮鏍?
                 <span class="bt-block-ops">
                   <select id="bt-kline-code" class="bt-kline-select"></select>
                   <select id="bt-kline-freq" class="bt-kline-select"></select>
-                  <button class="layui-btn layui-btn-xs" id="bt-kline-btn">查看</button>
+                  <button class="layui-btn layui-btn-xs" id="bt-kline-btn">鏌ョ湅</button>
                 </span>
               </div>
               <iframe id="bt-kline-frame" class="bt-kline-frame" style="display:none"></iframe>
@@ -330,6 +330,7 @@
   <script src="{{ url_for('static', filename='jquery-3.7.0.min.js') }}"></script>
   <script src="{{ url_for('static', filename='layui.js') }}"></script>
   <script src="{{ url_for('static', filename='echarts.min.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/backtest_task.js') }}?version=1.0.6"></script>
+  <script src="{{ url_for('static', filename='js/bull_loading.js') }}?version=1.0.1"></script>
+  <script src="{{ url_for('static', filename='js/backtest_task.js') }}?version=1.0.7"></script>
 </body>
 </html>

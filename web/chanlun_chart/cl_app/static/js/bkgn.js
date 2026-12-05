@@ -61,19 +61,29 @@ var BKGN = (function () {
 
   // 获取板块概念下的股票
   function get_bkgn_codes(type, code) {
-    layer.load(1);
+    var loadingHandle = window.BullLoading
+      ? window.BullLoading.show("加载中…")
+      : null;
+    if (!loadingHandle) layer.load(1);
+    function closeLoading() {
+      if (loadingHandle) window.BullLoading.hide(loadingHandle);
+      else layer.closeAll("loading");
+    }
     $.post(
       "/a/bkgn_codes",
       { bkgn_type: type, bkgn_code: code },
       function (res) {
-        layer.closeAll("loading");
+        closeLoading();
         if (res.code === 0) {
           render_bkgn_table(res.data || {});
         } else {
           layer.msg("获取股票列表失败");
         }
       }
-    );
+    ).fail(function () {
+      closeLoading();
+      layer.msg("获取股票列表失败");
+    });
   }
 
   // 渲染股票表格

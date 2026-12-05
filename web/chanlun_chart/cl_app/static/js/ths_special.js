@@ -109,6 +109,9 @@ var ThsSpecial = (function () {
   }
 
   function loading_html(text) {
+    if (window.BullLoading) {
+      return window.BullLoading.html(text || "数据加载中...", { compact: true });
+    }
     return (
       '<div class="ths-loading"><i class="layui-icon layui-icon-loading layui-anim layui-anim-rotate layui-anim-loop"></i> ' +
       esc(text || "数据加载中...") +

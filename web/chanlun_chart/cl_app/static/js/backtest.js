@@ -564,7 +564,13 @@ const BacktestApp = {
     };
 
     const self = this;
-    const loading = layer.load(1);
+    const loading = window.BullLoading
+      ? window.BullLoading.show("保存中…")
+      : layer.load(1);
+    function closeLoading() {
+      if (loading && typeof loading.hide === "function") loading.hide();
+      else layer.close(loading);
+    }
     $.ajax({
       type: "POST",
       url: "/backtest/finish",
@@ -572,7 +578,7 @@ const BacktestApp = {
       dataType: "json",
       data: JSON.stringify(payload),
       success: function (res) {
-        layer.close(loading);
+        closeLoading();
         if (!res.ok) {
           if (showPopup) layer.msg(res.msg || "回测记录保存失败");
         } else {
@@ -584,7 +590,7 @@ const BacktestApp = {
         finish();
       },
       error: function () {
-        layer.close(loading);
+        closeLoading();
         if (showPopup) layer.msg("回测记录保存失败，请检查服务是否正常");
         finish();
       },

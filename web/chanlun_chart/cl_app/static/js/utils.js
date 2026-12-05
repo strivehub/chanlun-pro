@@ -90,6 +90,7 @@ var Utils = (function () {
       if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 5) return;
       if (!drag.moved) {
         drag.moved = true;
+        bar.classList.add("zx-dragging");
         try {
           bar.setPointerCapture(e.pointerId);
         } catch (err) {}
@@ -100,6 +101,7 @@ var Utils = (function () {
 
     function end_drag(e) {
       if (!drag) return;
+      bar.classList.remove("zx-dragging");
       if (drag.moved) {
         var rect = bar.getBoundingClientRect();
         try {

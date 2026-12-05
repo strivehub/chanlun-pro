@@ -772,9 +772,22 @@
     var freq = $("#bt-kline-freq").val();
     if (!code || !freq) return;
     var frame = $("#bt-kline-frame");
+    var loadingHandle = window.BullLoading
+      ? window.BullLoading.show("K线图加载中…")
+      : null;
+    if (!loadingHandle) {
+      layer.msg("K线图加载中（首次约需数秒）", { time: 1500 });
+    }
+    function closeLoading() {
+      if (loadingHandle) {
+        window.BullLoading.hide(loadingHandle);
+        loadingHandle = null;
+      }
+    }
+    frame.off("load.bullLoading").one("load.bullLoading", closeLoading);
+    setTimeout(closeLoading, 15000);
     frame.attr("src", "/backtest_task/kline/" + currentResultTask + "/" + code + "/" + freq);
     frame.show();
-    layer.msg("K线图加载中（首次约需数秒）", { time: 1500 });
   }
 
   // ---------------------------------------------------------------

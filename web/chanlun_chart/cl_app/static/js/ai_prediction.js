@@ -351,13 +351,22 @@ var AIPrediction = (function () {
 
   function predict(manager) {
     const info = symbolInfo(manager);
-    var loadingIndex = layer.msg("AI预测中", { icon: 16, shade: 0.3, time: 0 });
+    var loadingHandle = window.BullLoading
+      ? window.BullLoading.show("AI预测中")
+      : null;
+    var loadingIndex = loadingHandle
+      ? null
+      : layer.msg("AI预测中", { icon: 16, shade: 0.3, time: 0 });
+    function closeLoading() {
+      if (loadingHandle) window.BullLoading.hide(loadingHandle);
+      else layer.close(loadingIndex);
+    }
     $.post({
       url: "/ai/predict",
       dataType: "json",
       data: info,
       success: function (res) {
-        layer.close(loadingIndex);
+        closeLoading();
         if (res.ok === true) {
           draw(manager, res.complete_classification);
           layer.msg("AI预测完成");
@@ -366,7 +375,7 @@ var AIPrediction = (function () {
         layer.msg(res.msg || "AI预测失败");
       },
       error: function () {
-        layer.close(loadingIndex);
+        closeLoading();
         layer.msg("AI预测失败，查看控制台确认错误");
       },
     });

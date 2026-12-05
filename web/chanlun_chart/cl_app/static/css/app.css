@@ -283,13 +283,18 @@ body.zx-menu-hidden #chart_menu {
 /* 右下角固定按钮：默认右下角，可拖动，整体 60% 透明度 */
 .layui-fixbar {
   opacity: 0.6;
-  cursor: move;
+  cursor: pointer;
   touch-action: none;
   user-select: none;
 }
 
 .layui-fixbar li {
-  cursor: move;
+  cursor: pointer;
+}
+
+.layui-fixbar.zx-dragging,
+.layui-fixbar.zx-dragging li {
+  cursor: grabbing;
 }
 
 /* 平板：加大工具栏触控高度，并让表格横向滑动更顺手 */

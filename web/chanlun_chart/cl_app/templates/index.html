@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh">
   <head>
-    <title>缠论解盘 - TradingView Chart</title>
+    <title>缂犺瑙ｇ洏 - TradingView Chart</title>
 
     <link
       rel="shortcut icon"
@@ -44,7 +44,7 @@
           class="layui-col-xs10 layui-col-sm10 layui-col-md10"
           id="chart_container"
           style="display: flex; flex-direction: column; height: 100vh">
-          {# 图表内容 #}
+          {# 鍥捐〃鍐呭 #}
           <div
             id="tv_charts_area"
             style="
@@ -68,7 +68,7 @@
           ">
           <div style="padding: 10px">
             <div class="layui-inline" style="width: 100%">
-              <h2 style="float: left; margin-top: 9px">缠论解盘</h2>
+              <h2 style="float: left; margin-top: 9px">缂犺瑙ｇ洏</h2>
               <div
                 id="toggle-menu"
                 style="float: right; margin-top: 10px; cursor: pointer">
@@ -85,14 +85,14 @@
                 <div class="layui-input-block" style="margin: 0; padding: 0">
                   <label>
                     <select name="market" lay-filter="select_market">
-                      <option value="a">沪深A股</option>
-                      <option value="hk">港股</option>
-                      <option value="futures">国内期货</option>
-                      <option value="ny_futures">纽约期货</option>
-                      <option value="fx">外汇</option>
-                      <option value="us">美股</option>
-                      <option value="currency">数字货币(合约)</option>
-                      <option value="currency_spot">数字货币(现货)</option>
+                      <option value="a">娌繁A鑲?/option>
+                      <option value="hk">娓偂</option>
+                      <option value="futures">鍥藉唴鏈熻揣</option>
+                      <option value="ny_futures">绾界害鏈熻揣</option>
+                      <option value="fx">澶栨眹</option>
+                      <option value="us">缇庤偂</option>
+                      <option value="currency">鏁板瓧璐у竵(鍚堢害)</option>
+                      <option value="currency_spot">鏁板瓧璐у竵(鐜拌揣)</option>
                     </select>
                   </label>
                 </div>
@@ -104,8 +104,8 @@
           </div>
           <div class="layui-collapse lay-accordion" lay-filter="collapse-opts">
             <div class="layui-colla-item">
-              {# 自选内容 #}
-              <div class="layui-colla-title" data-ca-title="自选组">自选组</div>
+              {# 鑷€夊唴瀹?#}
+              <div class="layui-colla-title" data-ca-title="鑷€夌粍">鑷€夌粍</div>
               <div
                 class="layui-colla-content layui-show"
                 style="padding: 0; position: relative; height: 100%">
@@ -115,7 +115,7 @@
                     width: 100%;
                     position: sticky;
                     top: 0;
-                    /* 高于表格 fixed 列 sticky 单元格的 z-index，防止组下拉面板被遮挡 */
+                    /* 楂樹簬琛ㄦ牸 fixed 鍒?sticky 鍗曞厓鏍肩殑 z-index锛岄槻姝㈢粍涓嬫媺闈㈡澘琚伄鎸?*/
                     z-index: 1000;
                     padding: 5px 0;
                   ">
@@ -135,8 +135,7 @@
                           type="button"
                           id="add_zixuan"
                           class="layui-btn layui-btn-primary layui-border-red layui-btn-sm">
-                          <i class="layui-icon layui-icon-add-1"></i> 自选
-                        </button>
+                          <i class="layui-icon layui-icon-add-1"></i> 鑷€?                        </button>
                       </div>
                       <div class="layui-form-mid">
                         <button
@@ -150,7 +149,7 @@
                         <button
                           type="button"
                           id="zx_cols_cfg"
-                          title="选择自选列表显示的数据项"
+                          title="閫夋嫨鑷€夊垪琛ㄦ樉绀虹殑鏁版嵁椤?
                           class="layui-btn layui-btn-primary layui-border-red layui-btn-sm">
                           <i class="layui-icon layui-icon-cols"></i>
                         </button>
@@ -159,7 +158,7 @@
                         <button
                           type="button"
                           id="zx_manage"
-                          title="分组管理"
+                          title="鍒嗙粍绠＄悊"
                           class="layui-btn layui-btn-primary layui-border-red layui-btn-sm">
                           <i class="layui-icon layui-icon-set"></i>
                         </button>
@@ -182,8 +181,8 @@
               </div>
             </div>
             <div class="layui-colla-item">
-              <div class="layui-colla-title" data-ca-title="监控提醒">
-                监控提醒
+              <div class="layui-colla-title" data-ca-title="鐩戞帶鎻愰啋">
+                鐩戞帶鎻愰啋
               </div>
               <div class="layui-colla-content" style="padding: 0">
                 <form
@@ -191,13 +190,13 @@
                   lay-filter="alert_records_form"
                   style="padding: 10px 10px 0 10px">
                   <div class="layui-form-item">
-                    <label class="layui-form-label">任务名称</label>
+                    <label class="layui-form-label">浠诲姟鍚嶇О</label>
                     <div class="layui-input-block">
                       <select
                         name="task_name_select"
                         id="task_name_select"
                         lay-filter="task_name_select">
-                        <option value="">全部</option>
+                        <option value="">鍏ㄩ儴</option>
                       </select>
                     </div>
                   </div>
@@ -210,8 +209,8 @@
               </div>
             </div>
             <div class="layui-colla-item" id="collapse-bkgn">
-              <div class="layui-colla-title" data-ca-title="板块概念">
-                板块概念
+              <div class="layui-colla-title" data-ca-title="鏉垮潡姒傚康">
+                鏉垮潡姒傚康
               </div>
               <div class="layui-colla-content" style="padding: 0">
                 <form
@@ -235,8 +234,8 @@
               </div>
             </div>
             <div class="layui-colla-item">
-              <div class="layui-colla-title" data-ca-title="AI分析助手">
-                AI分析助手
+              <div class="layui-colla-title" data-ca-title="AI鍒嗘瀽鍔╂墜">
+                AI鍒嗘瀽鍔╂墜
               </div>
               <div class="layui-colla-content" style="padding: 0">
                 <form class="layui-form" style="width: 100%">
@@ -271,7 +270,7 @@
                           type="button"
                           id="ai_analyse_btn"
                           class="layui-btn layui-btn-primary layui-border-red layui-btn-sm">
-                          分析
+                          鍒嗘瀽
                         </button>
                       </div>
                     </div>
@@ -286,32 +285,32 @@
               </div>
             </div>
             <div class="layui-colla-item">
-              <div class="layui-colla-title" data-ca-title="关于">关于</div>
+              <div class="layui-colla-title" data-ca-title="鍏充簬">鍏充簬</div>
               <div class="layui-colla-content" style="padding: 0">
                 <div class="layui-text" style="padding: 16px">
                   <h3>Chanlun-Pro</h3>
-                  <p>基于缠论的市场行情量化分析工具</p>
+                  <p>鍩轰簬缂犺鐨勫競鍦鸿鎯呴噺鍖栧垎鏋愬伐鍏?/p>
                   <p>
                     <a
                       href="https://github.com/yijixiuxin/chanlun-pro"
                       target="_blank"
-                      >Github 地址</a
+                      >Github 鍦板潃</a
                     >
                     <a
                       href="https://gitee.com/wang-student/chanlun-pro"
                       target="_blank"
-                      >Gitee 地址</a
+                      >Gitee 鍦板潃</a
                     >
                   </p>
                   <p>
-                    项目文档：<a
+                    椤圭洰鏂囨。锛?a
                       href="https://chanlun-pro.readthedocs.io/"
                       target="_blank"
-                      >链接</a
+                      >閾炬帴</a
                     >
                   </p>
                   <p>
-                    项目作者<br />
+                    椤圭洰浣滆€?br />
                     <img
                       src="{{ url_for('static', filename='imgs/wx.jpg') }}"
                       width="200px"
@@ -330,13 +329,12 @@
     {% include 'sub_temp.html' %}
   </body>
   <script>
-    // 定时更新tick涨跌幅的对象
+    // 瀹氭椂鏇存柊tick娑ㄨ穼骞呯殑瀵硅薄
     var interval_update_rates;
     var interval_get_alert_records;
 
     var market_frequencys = `{{ market_frequencys| tojson }}`;
-    // 解析 json 字符串
-    var market_frequencys = JSON.parse(market_frequencys);
+    // 瑙ｆ瀽 json 瀛楃涓?    var market_frequencys = JSON.parse(market_frequencys);
 
     var default_vals = {
       theme: "Light",
@@ -369,8 +367,7 @@
     };
     var chart_widgets = [];
 
-    // 变更图表展示的标的
-    function change_chart_ticker(_market, _code) {
+    // 鍙樻洿鍥捐〃灞曠ず鐨勬爣鐨?    function change_chart_ticker(_market, _code) {
       var market = _market;
       var code = _code;
       Utils.set_local_data("market", market);
@@ -382,6 +379,7 @@
     }
   </script>
   <script src="{{ url_for('static', filename='js/utils.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/bull_loading.js') }}?version=1.0.1"></script>
   <script src="{{ url_for('static', filename='js/tv_indicators/chart_idx_ama.js') }}"></script>
   <script src="{{ url_for('static', filename='js/tv_indicators/chart_idx_atr.js') }}"></script>
   <script src="{{ url_for('static', filename='js/tv_indicators/chart_idx_cdbb.js') }}"></script>
@@ -404,131 +402,130 @@
   <script src="{{ url_for('static', filename='js/tradingview/save_load_adapter.js') }}"></script>
   <script src="{{ url_for('static', filename='js/chart_config.js') }}?version=1.0.5"></script>
   <script src="{{ url_for('static', filename='js/chanlun_overlay.js') }}?version=1.0.5"></script>
-  <script src="{{ url_for('static', filename='js/charts.js') }}?version=1.0.7"></script>
-  <script src="{{ url_for('static', filename='js/ai_prediction.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/charts.js') }}?version=1.0.8"></script>
+  <script src="{{ url_for('static', filename='js/ai_prediction.js') }}?version=1.0.1"></script>
   <script src="{{ url_for('static', filename='js/zixuan.js') }}?version=1.0.19"></script>
   <script src="{{ url_for('static', filename='js/alert.js') }}"></script>
   <script src="{{ url_for('static', filename='js/ai.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/bkgn.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/ths_special.js') }}?version=1.0.15"></script>
+  <script src="{{ url_for('static', filename='js/bkgn.js') }}?version=1.0.1"></script>
+  <script src="{{ url_for('static', filename='js/ths_special.js') }}?version=1.0.16"></script>
   <script>
     $(function () {
-      // 缠论配置项更改
-      layui.use(function () {
+      // 缂犺閰嶇疆椤规洿鏀?      layui.use(function () {
         var layer = layui.layer;
         var element = layui.element;
         var form = layui.form;
         var util = layui.util;
         var dropdown = layui.dropdown;
 
-        // 下拉菜单事件
+        // 涓嬫媺鑿滃崟浜嬩欢
         dropdown.render({
           elem: "#toggle-menu",
           data: [
             {
-              title: "缠论配置项",
+              title: "缂犺閰嶇疆椤?,
               templet:
-                '<div><i class="layui-icon layui-icon-set"></i> <span>缠论配置项</span></div>',
+                '<div><i class="layui-icon layui-icon-set"></i> <span>缂犺閰嶇疆椤?/span></div>',
               id: 1,
             },
             {
-              title: "自选组管理",
+              title: "鑷€夌粍绠＄悊",
               templet:
-                '<div><i class="layui-icon layui-icon-templeate-1"></i> <span>自选组管理</span></div>',
+                '<div><i class="layui-icon layui-icon-templeate-1"></i> <span>鑷€夌粍绠＄悊</span></div>',
               id: 2,
             },
             {
-              title: "监控列表",
+              title: "鐩戞帶鍒楄〃",
               templet:
-                '<div><i class="layui-icon layui-icon-list"></i> <span>监控列表</span></div>',
+                '<div><i class="layui-icon layui-icon-list"></i> <span>鐩戞帶鍒楄〃</span></div>',
               id: 3,
             },
             {
-              title: "新增监控",
+              title: "鏂板鐩戞帶",
               templet:
-                '<div><i class="layui-icon layui-icon-speaker"></i> <span>新增监控</span></div>',
+                '<div><i class="layui-icon layui-icon-speaker"></i> <span>鏂板鐩戞帶</span></div>',
               id: 4,
             },
             {
-              title: "运行选股",
+              title: "杩愯閫夎偂",
               templet:
-                '<div><i class="layui-icon layui-icon-speaker"></i> <span>运行选股</span></div>',
+                '<div><i class="layui-icon layui-icon-speaker"></i> <span>杩愯閫夎偂</span></div>',
               id: 4,
             },
             {
-              title: "当前任务",
+              title: "褰撳墠浠诲姟",
               templet:
-                '<div><i class="layui-icon layui-icon-senior"></i> <span>当前任务</span></div>',
+                '<div><i class="layui-icon layui-icon-senior"></i> <span>褰撳墠浠诲姟</span></div>',
               id: 6,
             },
             {
-              title: "切换图表布局",
+              title: "鍒囨崲鍥捐〃甯冨眬",
               templet:
-                '<div><i class="layui-icon layui-icon-carousel"></i> <span>切换图表布局</span></div>',
+                '<div><i class="layui-icon layui-icon-carousel"></i> <span>鍒囨崲鍥捐〃甯冨眬</span></div>',
               id: 7,
               child: [
                 {
-                  title: "布局-单图",
+                  title: "甯冨眬-鍗曞浘",
                   id: "single",
                 },
                 {
-                  title: "布局-横向双图",
+                  title: "甯冨眬-妯悜鍙屽浘",
                   id: "horizontal-2",
                 },
                 {
-                  title: "布局-横向7/3",
+                  title: "甯冨眬-妯悜7/3",
                   id: "horizontal-7-3",
                 },
                 {
-                  title: "布局-纵向双图",
+                  title: "甯冨眬-绾靛悜鍙屽浘",
                   id: "vertical-2",
                 },
                 {
-                  title: "布局-三图",
+                  title: "甯冨眬-涓夊浘",
                   id: "three",
                 },
                 {
-                  title: "布局-四图",
+                  title: "甯冨眬-鍥涘浘",
                   id: "four",
                 },
               ],
             },
             {
-              title: "缠论回测",
+              title: "缂犺鍥炴祴",
               templet:
-                '<div><i class="layui-icon layui-icon-chart-screen"></i> <span>缠论回测学习</span></div>',
+                '<div><i class="layui-icon layui-icon-chart-screen"></i> <span>缂犺鍥炴祴瀛︿範</span></div>',
               id: 9,
             },
             {
-              title: "策略回测",
+              title: "绛栫暐鍥炴祴",
               templet:
-                '<div><i class="layui-icon layui-icon-template-1"></i> <span>策略回测</span></div>',
+                '<div><i class="layui-icon layui-icon-template-1"></i> <span>绛栫暐鍥炴祴</span></div>',
               id: 11,
             },
             {
-              title: "指标说明",
+              title: "鎸囨爣璇存槑",
               templet:
-                '<div><i class="layui-icon layui-icon-about"></i> <span>指标说明</span></div>',
+                '<div><i class="layui-icon layui-icon-about"></i> <span>鎸囨爣璇存槑</span></div>',
               id: 10,
             },
             {
-              title: "缓存管理",
+              title: "缂撳瓨绠＄悊",
               templet:
-                '<div><i class="layui-icon layui-icon-util"></i> <span>缓存管理</span></div>',
+                '<div><i class="layui-icon layui-icon-util"></i> <span>缂撳瓨绠＄悊</span></div>',
               id: 12,
             },
             {
-              title: "切换主题",
+              title: "鍒囨崲涓婚",
               templet:
-                '<div><i class="layui-icon layui-icon-engine"></i> <span>切换主题</span></div>',
+                '<div><i class="layui-icon layui-icon-engine"></i> <span>鍒囨崲涓婚</span></div>',
               id: 8,
             },
           ],
           click: function (item) {
-            if (item.title === "缠论配置项") {
+            if (item.title === "缂犺閰嶇疆椤?) {
               layer.open({
                 type: 2,
-                title: "缠论配置项变更",
+                title: "缂犺閰嶇疆椤瑰彉鏇?,
                 area: ["1100px", "90vh"],
                 content:
                   "/get_cl_config/" +
@@ -536,28 +533,26 @@
                   "/" +
                   Utils.get_code().replace("/", "__"),
                 anim: 1,
-                fixed: true, // 不固定
-                shadeClose: true,
+                fixed: true, // 涓嶅浐瀹?                shadeClose: true,
               });
-            } else if (item.title === "自选组管理") {
-              // 菜单入口与右侧面板 ⚙ 按钮统一，打开新的分组管理弹窗
-              // （旧的 /zixuan_group 表单页仍可通过 URL 直接访问，保留兼容）
+            } else if (item.title === "鑷€夌粍绠＄悊") {
+              // 鑿滃崟鍏ュ彛涓庡彸渚ч潰鏉?鈿?鎸夐挳缁熶竴锛屾墦寮€鏂扮殑鍒嗙粍绠＄悊寮圭獥
+              // 锛堟棫鐨?/zixuan_group 琛ㄥ崟椤典粛鍙€氳繃 URL 鐩存帴璁块棶锛屼繚鐣欏吋瀹癸級
               ZiXuan.show_groups_manager();
-            } else if (item.title === "监控列表") {
+            } else if (item.title === "鐩戞帶鍒楄〃") {
               layer.open({
                 type: 1,
-                title: "监控列表",
+                title: "鐩戞帶鍒楄〃",
                 area: ["1000px", "50vh"],
                 content: $("#layer-wrapper-alert-task-list"),
                 anim: 1,
-                fixed: true, // 不固定
-                shadeClose: true,
-                btn: ["刷新"],
+                fixed: true, // 涓嶅浐瀹?                shadeClose: true,
+                btn: ["鍒锋柊"],
                 btn1: function (index, layero, that) {
                   Alert.refresh_alerts_table();
                 },
                 success: function (layero, index, that) {
-                  // 初始渲染表格
+                  // 鍒濆娓叉煋琛ㄦ牸
                   if (typeof Alert.refresh_alerts_table === "function") {
                     Alert.refresh_alerts_table();
                   }
@@ -566,40 +561,37 @@
                   $("#layer-wrapper-alert-task-list").hide();
                 },
               });
-            } else if (item.title === "新增监控") {
+            } else if (item.title === "鏂板鐩戞帶") {
               layer.open({
                 type: 2,
-                title: "新增监控提醒",
+                title: "鏂板鐩戞帶鎻愰啋",
                 area: ["1000px", "90vh"],
                 content: "/alert_edit/" + Utils.get_market() + "/0",
                 anim: 1,
-                fixed: true, // 不固定
-                shadeClose: true,
+                fixed: true, // 涓嶅浐瀹?                shadeClose: true,
               });
-            } else if (item.title === "运行选股") {
+            } else if (item.title === "杩愯閫夎偂") {
               layer.open({
                 type: 2,
-                title: "运行选股",
+                title: "杩愯閫夎偂",
                 area: ["1000px", "50vh"],
                 content: "/xuangu/task_list/" + Utils.get_market(),
                 anim: 1,
-                fixed: true, // 不固定
-                shadeClose: true,
+                fixed: true, // 涓嶅浐瀹?                shadeClose: true,
               });
-            } else if (item.title === "当前任务") {
+            } else if (item.title === "褰撳墠浠诲姟") {
               layer.open({
                 type: 2,
-                title: "当前任务",
+                title: "褰撳墠浠诲姟",
                 area: ["1000px", "50vh"],
                 content: "/jobs",
                 anim: 1,
-                fixed: true, // 不固定
-                shadeClose: true,
+                fixed: true, // 涓嶅浐瀹?                shadeClose: true,
               });
-            } else if (item.title.startsWith("布局-")) {
+            } else if (item.title.startsWith("甯冨眬-")) {
               Utils.set_local_data("chart_layout_type", item.id);
               location.reload();
-            } else if (item.title === "切换主题") {
+            } else if (item.title === "鍒囨崲涓婚") {
               let theme = Utils.get_local_data("theme");
               if (theme === "Light") {
                 Utils.set_local_data("theme", "dark");
@@ -607,40 +599,37 @@
                 Utils.set_local_data("theme", "Light");
               }
               location.reload();
-            } else if (item.title === "缠论回测") {
+            } else if (item.title === "缂犺鍥炴祴") {
               window.open("/backtest", "_blank");
-            } else if (item.title === "策略回测") {
+            } else if (item.title === "绛栫暐鍥炴祴") {
               window.open("/backtest_task", "_blank");
-            } else if (item.title === "指标说明") {
+            } else if (item.title === "鎸囨爣璇存槑") {
               window.open("/help", "_blank");
-            } else if (item.title === "缓存管理") {
+            } else if (item.title === "缂撳瓨绠＄悊") {
               window.open("/clcalc/page", "_blank");
-            } else if (item.title === "系统设置") {
+            } else if (item.title === "绯荤粺璁剧疆") {
               layer.open({
                 type: 2,
-                title: "系统设置",
+                title: "绯荤粺璁剧疆",
                 area: ["1000px", "50vh"],
                 content: "/setting",
                 anim: 1,
-                fixed: true, // 不固定
-                shadeClose: true,
+                fixed: true, // 涓嶅浐瀹?                shadeClose: true,
               });
             }
           },
         });
 
-        // 自选操作初始
-        ZiXuan.init_zixuan_opts();
+        // 鑷€夋搷浣滃垵濮?        ZiXuan.init_zixuan_opts();
 
-        // 折叠面板事件
+        // 鎶樺彔闈㈡澘浜嬩欢
         element.on("collapse(collapse-opts)", function (data) {
-          let is_open = data.show; // 得到当前面板的展开状态，true or false
-          let ca_title = $(data.title).attr("data-ca-title"); // 得到当前点击面板的标题区域对象
-
-          if (ca_title === "监控提醒") {
+          let is_open = data.show; // 寰楀埌褰撳墠闈㈡澘鐨勫睍寮€鐘舵€侊紝true or false
+          let ca_title = $(data.title).attr("data-ca-title"); // 寰楀埌褰撳墠鐐瑰嚮闈㈡澘鐨勬爣棰樺尯鍩熷璞?
+          if (ca_title === "鐩戞帶鎻愰啋") {
             if (is_open) {
               Alert.init();
-              // 获取警报记录
+              // 鑾峰彇璀︽姤璁板綍
               Alert.get_alert_records();
               interval_get_alert_records = setInterval(
                 Alert.get_alert_records,
@@ -651,36 +640,34 @@
             }
           }
 
-          if (ca_title === "板块概念") {
+          if (ca_title === "鏉垮潡姒傚康") {
             if (is_open) {
-              // 板块概念
+              // 鏉垮潡姒傚康
               BKGN.init_bkgn_opts();
             }
           }
         });
 
-        // 初始赋值
-        form.val("select_market_form", {
+        // 鍒濆璧嬪€?        form.val("select_market_form", {
           market: Utils.get_market(),
         });
-        // 表单变动
+        // 琛ㄥ崟鍙樺姩
         form.on("select(select_market)", function (data) {
           var market = data.value;
           Utils.set_local_data("market", market);
           location.reload();
         });
 
-        // 固定条，显示与隐藏菜单栏
+        // 鍥哄畾鏉★紝鏄剧ず涓庨殣钘忚彍鍗曟爮
         Utils.render_fixbar();
 
-        // AI 分析助手
+        // AI 鍒嗘瀽鍔╂墜
         AI.init_ai_opts();
         AI.get_ai_analyse_records();
       });
 
-      // 初始化展示页面
-      function init_web() {
-        // 如果市场不是 a，则隐藏 collapse-bkgn
+      // 鍒濆鍖栧睍绀洪〉闈?      function init_web() {
+        // 濡傛灉甯傚満涓嶆槸 a锛屽垯闅愯棌 collapse-bkgn
         if (Utils.get_market() !== "a") {
           $("#collapse-bkgn").hide();
         }
@@ -742,7 +729,7 @@
           chart_widgets.push(Charts.show_tv_chart("1", win_height * 0.7));
           chart_widgets.push(Charts.show_tv_chart("2", win_height * 0.3));
         } else if (chart_layout_type === "three") {
-          // 上面一行两个图
+          // 涓婇潰涓€琛屼袱涓浘
           let rowDiv = $(
             '<div style="display:flex;width:100%;height:' +
               win_height / 2 +
@@ -755,7 +742,7 @@
             '<div id="tv_chart_container_2" style="flex:1;"></div>',
           );
           charts_area.append(rowDiv);
-          // 下面一行一个图
+          // 涓嬮潰涓€琛屼竴涓浘
           charts_area.append(
             '<div id="tv_chart_container_3" style="width:100%;height:' +
               win_height / 2 +
@@ -774,7 +761,7 @@
                 (cfg.style || "") +
                 '"></div>',
             );
-            // 计算每个图表的高度/宽度
+            // 璁＄畻姣忎釜鍥捐〃鐨勯珮搴?瀹藉害
             let chart_height =
               chart_layout_type === "single"
                 ? win_height
@@ -790,8 +777,7 @@
         ZiXuan.render_zixuan_opts();
         if (Utils.get_market() === "a") {
           ThsSpecial.init();
-          // 按用户本地保存的设置恢复同花顺底部条显示状态
-          Utils.apply_ths_bar_visible();
+          // 鎸夌敤鎴锋湰鍦颁繚瀛樼殑璁剧疆鎭㈠鍚岃姳椤哄簳閮ㄦ潯鏄剧ず鐘舵€?          Utils.apply_ths_bar_visible();
         }
         interval_update_rates = setInterval(ZiXuan.stocks_update_rate, 10000);
       }

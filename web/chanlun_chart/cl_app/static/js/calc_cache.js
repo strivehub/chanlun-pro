@@ -188,7 +188,14 @@ layui.use(["element"], function () {
   $("#cc-cache-tbody").on("click", ".cc-cache-recalc", function () {
     var tr = $(this).closest("tr");
     var btn = $(this);
+    var loadingHandle = window.BullLoading
+      ? window.BullLoading.show("计算中…")
+      : null;
     btn.attr("disabled", true).text("计算中…");
+    function closeLoading() {
+      if (loadingHandle) window.BullLoading.hide(loadingHandle);
+      btn.attr("disabled", false).text("全量重算");
+    }
     $.post(
       "/clcalc/cache_full_recalc",
       {
@@ -197,12 +204,15 @@ layui.use(["element"], function () {
         frequency: tr.data("freq"),
       },
       function (d) {
-        btn.attr("disabled", false).text("全量重算");
+        closeLoading();
         layer.msg(d.ok ? "完成：" + d.msg : failMsg(d));
         refreshCaches();
         refreshStatus();
       }
-    );
+    ).fail(function () {
+      closeLoading();
+      layer.msg("全量重算失败，请检查服务是否正常");
+    });
   });
   $("#cc-cache-tbody").on("click", ".cc-cache-invalidate", function () {
     var tr = $(this).closest("tr");
