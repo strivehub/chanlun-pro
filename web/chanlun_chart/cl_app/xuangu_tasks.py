@@ -85,13 +85,26 @@ xuangu_task_configs: Dict[str, Dict[str, object]] = {
 
 def process_xuangu_by_code(args):
     try:
-        code, market, frequencys, task_name, opt_types = args
+        code, market, frequencys, task_name, opt_types, ext_filters = args
         # K线读取接入本地缓存层（klines 走缓存，其余方法透传）
         ex = kline_cache.CachedExchange(get_exchange(Market(market)), market)
         cl_config = query_cl_chart_config(market, "----")
         task_fun = xuangu_task_configs[task_name]["task_fun"]
         mk_datas = OnlineMarketDatas(market, frequencys, ex, cl_config, use_cache=False)
         xg_res = task_fun(code, mk_datas, opt_types)
+        # 附加过滤条件（可勾选，叠加在所选策略结果上做 AND 过滤）
+        if xg_res is not None and "macd_zero" in (ext_filters or []):
+            try:
+                cd = mk_datas.get_cl_data(code, frequencys[0])
+                dif = ((cd.get_idx() or {}).get("macd") or {}).get("dif") or []
+                # "MACD 回到0轴上方"取宽义定义：当前 DIF 在 0 轴上方（dif[-1] > 0），
+                # 包含已回到 0 轴上方数日的股票；无指标数据时不过滤（兼容引擎差异）
+                if len(dif) < 2 or not dif[-1] > 0:
+                    return None
+            except Exception as ee:  # noqa: BLE001 指标不可用时不过滤，避免误杀
+                tqdm.write(
+                    f"{market} {code} 应用 MACD 0轴过滤失败，跳过过滤：{ee}"
+                )
         return xg_res
     except Exception as e:
         tqdm.write(f"{market} {code} {frequencys} 执行选股任务 {task_name} 失败：{e}")
@@ -105,6 +118,7 @@ def process_xuangu_task(
     opt_types: List[str],
     src_zx_group: str,
     target_zx_group: str,
+    ext_filters: List[str] = None,
 ):
     """
     执行选股的任务
@@ -141,7 +155,7 @@ def process_xuangu_task(
             bar = tqdm(run_codes, desc="选股进度")
             for _xg_res in executor.map(
                 process_xuangu_by_code,
-                [(_c, market, freqs, task_name, opt_types) for _c in run_codes],
+                [(_c, market, freqs, task_name, opt_types, ext_filters) for _c in run_codes],
                 chunksize=5,
             ):
                 bar.update(1)
@@ -189,6 +203,7 @@ class XuanguTasks(object):
         opt_type: List[str],
         src_zx_group: str,
         target_zx_group: str,
+        ext_filters: List[str] = None,
     ):
         """
         执行选个股
@@ -214,6 +229,7 @@ class XuanguTasks(object):
                 opt_type,
                 src_zx_group,
                 target_zx_group,
+                ext_filters or [],
             ),
             trigger="date",
             next_run_time=datetime.datetime.now(),

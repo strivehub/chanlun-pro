@@ -215,6 +215,33 @@
       </div>
     </div>
 
+    <div class="layui-colla-item">
+      <h2 class="layui-colla-title">十、K线上方的监控提醒小圆点</h2>
+      <div class="layui-colla-content">
+        <table class="doc-table layui-table">
+          <thead><tr><th style="width:120px;">圆点颜色</th><th style="width:180px;">名称</th><th>含义</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:#00A843;vertical-align:middle;"></span></td>
+              <td>下跌笔/线段提醒</td>
+              <td>图表K线上方出现的<b>绿色实心小圆点</b>表示：该标的在此周期上配置的<b>监控提醒任务</b>曾触发过一次"缠论提醒"——向下笔/线段相关信号（如买卖点、背驰）成立，监控程序把提醒触发的那根K线记录为图表标记，圆点即标在提醒触发的K线上方。</td>
+            </tr>
+            <tr>
+              <td><span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:#FF3232;vertical-align:middle;"></span></td>
+              <td>上涨笔/线段提醒</td>
+              <td><b>红色实心小圆点</b>同理：向上笔/线段的提醒触发记录。颜色与K线涨跌色一致（绿跌红涨），但其含义是"监控提醒触发记录"，不代表该K线本身的涨跌。</td>
+            </tr>
+          </tbody>
+        </table>
+        <ul>
+          <li><b>来源</b>：小圆点由后台<b>监控提醒（monitor）任务</b>写入，与图表实时计算无关——本机没有配置/运行监控任务时不会出现任何圆点。</li>
+          <li><b>与买卖点/背驰标注的区别</b>：买卖点箭头、背驰气泡是每次加载图表时实时计算的；小圆点是历史提醒的"存档记录"，同一位置即使当前计算已不构成信号，圆点仍会保留。</li>
+          <li><b>查看详情</b>：鼠标悬浮到圆点所在K线上可看到提醒内容（tooltip）。</li>
+          <li><b>清理</b>：图表顶部 <b>"删除标记"</b> 按钮可一次性删除当前标的的全部提醒圆点记录；删除后需监控任务再次触发才会重新出现。</li>
+        </ul>
+      </div>
+    </div>
+
   </div>
 </div>
 

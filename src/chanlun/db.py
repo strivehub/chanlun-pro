@@ -236,6 +236,46 @@ def migrate_zx_group_schema(engine) -> list:
     return executed
 
 
+# cl_zixuan_watchlist 备注时间戳列（MySQL / SQLite 分别给出 DDL）
+_ZX_WATCHLIST_MEMO_TS_COLUMNS = ("memo_created_dt", "memo_updated_dt")
+_MYSQL_ZX_WATCHLIST_MEMO_TS_DDL = {
+    "memo_created_dt": (
+        "ALTER TABLE `cl_zixuan_watchlist` ADD COLUMN `memo_created_dt` DATETIME NULL "
+        "COMMENT '备注创建时间'"
+    ),
+    "memo_updated_dt": (
+        "ALTER TABLE `cl_zixuan_watchlist` ADD COLUMN `memo_updated_dt` DATETIME NULL "
+        "COMMENT '备注更新时间'"
+    ),
+}
+_SQLITE_ZX_WATCHLIST_MEMO_TS_DDL = {
+    "memo_created_dt": "ALTER TABLE cl_zixuan_watchlist ADD COLUMN memo_created_dt DATETIME",
+    "memo_updated_dt": "ALTER TABLE cl_zixuan_watchlist ADD COLUMN memo_updated_dt DATETIME",
+}
+
+
+def migrate_zixuan_watchlist_schema(engine) -> list:
+    """幂等补齐 cl_zixuan_watchlist 的备注时间戳列，返回本次实际执行的列名。"""
+    inspector = inspect(engine)
+    if not inspector.has_table("cl_zixuan_watchlist"):
+        return []
+
+    existing = {col["name"] for col in inspector.get_columns("cl_zixuan_watchlist")}
+    if engine.dialect.name == "mysql":
+        ddl_map = _MYSQL_ZX_WATCHLIST_MEMO_TS_DDL
+    else:
+        ddl_map = _SQLITE_ZX_WATCHLIST_MEMO_TS_DDL
+
+    executed = []
+    with engine.begin() as conn:
+        for column_name in _ZX_WATCHLIST_MEMO_TS_COLUMNS:
+            if column_name in existing:
+                continue
+            conn.execute(text(ddl_map[column_name]))
+            executed.append(column_name)
+    return executed
+
+
 class TableByCache(Base):
     # 各种乱七八杂的信息
     __tablename__ = "cl_cache"
@@ -275,7 +315,9 @@ class TableByZixuan(Base):
     position = Column(Integer, comment="位置")  # 位置
     add_datetime = Column(DateTime, comment="添加时间")  # 添加时间
     stock_color = Column(String(20), comment="自选颜色")  # 自选颜色
-    stock_memo = Column(String(100), comment="附加信息")  # 附加信息
+    stock_memo = Column(Text, comment="附加信息")  # 附加信息（模板骨架为长文本）
+    memo_created_dt = Column(DateTime, comment="备注创建时间")  # 备注创建时间
+    memo_updated_dt = Column(DateTime, comment="备注更新时间")  # 备注更新时间
     # 添加配置设置编码
     __table_args__ = {"mysql_collate": "utf8mb4_general_ci"}
 
@@ -677,6 +719,8 @@ class DB:
         migrate_backtest_task_schema(self.engine)
         # cl_zixuan_groups 历史表幂等补齐分组颜色/排序列
         migrate_zx_group_schema(self.engine)
+        # cl_zixuan_watchlist 历史表幂等补齐备注时间戳列
+        migrate_zixuan_watchlist_schema(self.engine)
 
         self.__cache_tables = {}
 
@@ -1166,6 +1210,33 @@ class DB:
             ).filter(TableByZixuan.stock_code == stock_code).update(
                 {"stock_name": stock_name}, synchronize_session=False
             )
+            session.commit()
+
+        return True
+
+    def zx_update_stock_memo(
+        self, market: str, zx_group: str, stock_code: str, memo: str
+    ):
+        # 同时维护备注的创建/更新时间戳；备注清空时一并清空时间戳
+        now = datetime.datetime.now()
+        with self.Session() as session:
+            obj = (
+                session.query(TableByZixuan)
+                .filter(TableByZixuan.market == market)
+                .filter(TableByZixuan.zx_group == zx_group)
+                .filter(TableByZixuan.stock_code == stock_code)
+                .first()
+            )
+            if obj is None:
+                return False
+            obj.stock_memo = memo
+            if memo:
+                obj.memo_updated_dt = now
+                if obj.memo_created_dt is None:
+                    obj.memo_created_dt = now
+            else:
+                obj.memo_created_dt = None
+                obj.memo_updated_dt = None
             session.commit()
 
         return True

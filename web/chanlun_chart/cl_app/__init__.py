@@ -45,6 +45,7 @@ from chanlun.exchange import get_exchange
 from chanlun.exchange.stocks_bkgn import StocksBKGN
 from chanlun.tools.ai_analyse import AIAnalyse
 from chanlun.tools.ai_predict import AITrendPredict
+from chanlun.tools import jieqi as jieqi_tool
 from chanlun.zixuan import ZiXuan
 
 from .alert_tasks import AlertTasks
@@ -730,6 +731,16 @@ def create_app(test_config=None):
         }
         return info
 
+    @app.route("/tv/jieqi")
+    @login_required
+    def tv_jieqi():
+        """
+        返回时间范围内的 24 节气（供前端在日线上以气泡标注）
+        """
+        _from = int(request.args.get("from"))
+        _to = int(request.args.get("to"))
+        return {"s": "ok", "list": jieqi_tool.jieqi_days(_from, _to)}
+
     @app.route("/tv/timescale_marks")
     @login_required
     def tv_timescale_marks():
@@ -1219,6 +1230,9 @@ def create_app(test_config=None):
         elif opt == "COLOR":
             color = request.form["color"]
             res = zx.color_stock(group_name, code, color)
+        elif opt == "MEMO":
+            memo = request.form["memo"]
+            res = zx.memo_stock(group_name, code, memo)
         elif opt == "SORT":
             direction = request.form["direction"]
             if direction == "top":
@@ -1511,9 +1525,12 @@ def create_app(test_config=None):
         src_zx_group = request.form["src_zx_group"]
         target_zx_group = request.form["target_zx_group"]
         opt_type = request.form["opt_type"]
+        # 附加过滤条件（可多选，逗号分隔；不勾选为空）
+        ext_filters = request.form.get("ext_filter", "")
 
         frequencys = frequencys.split(",")
         opt_type = opt_type.split(",")
+        ext_filters = [f for f in ext_filters.split(",") if f]
 
         if task_name not in _xuangu_tasks.xuangu_task_config_list().keys():
             return {"ok": False, "msg": "选股任务不存在"}
@@ -1528,7 +1545,13 @@ def create_app(test_config=None):
             }
 
         run_res = _xuangu_tasks.run_xuangu(
-            market, task_name, frequencys, opt_type, src_zx_group, target_zx_group
+            market,
+            task_name,
+            frequencys,
+            opt_type,
+            src_zx_group,
+            target_zx_group,
+            ext_filters,
         )
 
         return {

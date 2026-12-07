@@ -128,6 +128,28 @@
         </div>
       </div>
       <div class="layui-form-item">
+        <div class="layui-inline" title="附加过滤条件">
+          <label class="layui-form-label">附加条件</label>
+          <div class="layui-input-block" title="叠加在所选策略结果上的过滤条件">
+            <input
+              type="checkbox"
+              class="form-control"
+              name="ext_filter"
+              value="macd_zero"
+              title="MACD回到0轴上方"
+              lay-filter="ext_filter" />
+            <blockquote
+              class="layui-elem-quote layui-quote-nm layui-text"
+              style="margin-top:8px;">
+              <p style="color:#999;">
+                勾选后只保留当前 DIF 值在 0 轴上方的结果（DIF &gt; 0，含已回到 0
+                轴上方数日的情况）
+              </p>
+            </blockquote>
+          </div>
+        </div>
+      </div>
+      <div class="layui-form-item">
           <div class="layui-inline" title="选股方向">
             <label class="layui-form-label">行情周期</label>
             <div class="layui-input-block" title="行情周期">

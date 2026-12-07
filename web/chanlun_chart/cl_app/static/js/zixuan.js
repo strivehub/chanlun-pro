@@ -33,8 +33,21 @@ var ZiXuan = (function () {
     { key: "zsz", title: "总市值", width: 64, suffix: "亿" },
     { key: "ltsz", title: "流通市值", width: 70, suffix: "亿" },
     { key: "bkgn", title: "所属板块", width: 150, static: true },
+    {
+      key: "memo",
+      title: "备注",
+      def: true,
+      width: 180,
+      static: true,
+      editable: true,
+    },
   ];
   var zx_cols_storage_key = "zx_tick_visible_cols";
+  // 备注列一次性迁移标记：老用户的已保存列配置中没有 memo，
+  // 只在首次升级后自动追加一次（之后由用户自主勾选/取消勾选，不再强制）
+  var zx_memo_migrated_key = "zx_tick_memo_col_migrated";
+  // 备注编辑器 document 捕获监听只绑定一次（render_zixuan_stocks 每次重渲染不重复绑定）
+  var zixuanMemoEditorBound = false;
 
   // ===================== 分组颜色 =====================
   // 分组预设备选色板（与股票颜色体系一致）；空串 = 清除颜色
@@ -52,6 +65,15 @@ var ZiXuan = (function () {
     try {
       var saved = JSON.parse(localStorage.getItem(zx_cols_storage_key));
       if (saved && Array.isArray(saved) && saved.length > 0) {
+        // 老配置无 memo 且未做过迁移：一次性把 memo 追加到末尾（新列默认显示）
+        if (
+          !saved.includes("memo") &&
+          localStorage.getItem(zx_memo_migrated_key) !== "1"
+        ) {
+          saved.push("memo");
+          localStorage.setItem(zx_cols_storage_key, JSON.stringify(saved));
+          localStorage.setItem(zx_memo_migrated_key, "1");
+        }
         // 过滤掉已下线的列 key，保持配置向后兼容
         var valid = saved.filter(function (k) {
           return tick_cols.some(function (c) {
@@ -363,7 +385,7 @@ var ZiXuan = (function () {
             var code = $btn.data("code");
             var sname = $btn.data("name") || code;
             layer.confirm(
-              '将 "' + sname + '" 从当前分组移除吗？',
+              '将 "' + sname + '" 从当前分组移除吗？其备注将一并删除。',
               { icon: 3, title: "移除自选" },
               function (index) {
                 layer.close(index);
@@ -392,6 +414,132 @@ var ZiXuan = (function () {
               }
             );
           });
+        // 备注列：点击整格弹出大窗编辑。
+        // 必须用"捕获阶段"native 监听 + stopPropagation 拦截：
+        // layui table.on("row") 在表格容器层监听（冒泡先于 document），
+        // document 冒泡层的 stopPropagation 拦不住，会导致点备注格时 K 线也跟着切换。
+        // 捕获阶段 document 最先收到事件，可彻底阻断后续所有点击处理。
+        if (!zixuanMemoEditorBound) {
+          zixuanMemoEditorBound = true;
+          document.addEventListener(
+            "click",
+            function (e) {
+              var cell = e.target && e.target.closest(".zx-memo-cell");
+              if (!cell) return;
+              e.stopPropagation();
+              e.preventDefault();
+              var $cell = $(cell);
+              var code = $cell.data("code");
+              var sname = $cell.data("name") || code;
+              var memo = String($cell.data("memo") || "");
+              var memoCreated = String($cell.attr("data-memo-created") || "");
+              var memoUpdated = String($cell.attr("data-memo-updated") || "");
+              // 快捷模板（骨架文本，纯可选：插入光标处、不覆盖已有内容）
+              var _now = new Date();
+              var _today =
+                _now.getFullYear() +
+                "-" +
+                String(_now.getMonth() + 1).padStart(2, "0") +
+                "-" +
+                String(_now.getDate()).padStart(2, "0");
+              var memoTemplates = {
+                plan: "买入逻辑：\n仓位：\n止损：（价位/条件）\n目标：\n盈亏比：\n失效条件：",
+                watch: "关注原因：\n触发买入：\n触发放弃：",
+                levels: "支撑：\n压力：\n备注：",
+                log: "—— " + _today + " ——\n操作：\n理由：",
+              };
+              // 响应式尺寸：桌面 840x630（原 560x420 放大 50%），
+              // 小屏（手机/平板）按视口百分比自适应
+              var areaW = Math.min(Math.round(window.innerWidth * 0.92), 840);
+              var areaH = Math.min(Math.round(window.innerHeight * 0.88), 630);
+              layer.open({
+                type: 1,
+                title: "编辑备注 - " + sname + " (" + code + ")",
+                area: [areaW + "px", areaH + "px"],
+                content:
+                  '<div style="padding:14px;display:flex;flex-direction:column;height:100%;box-sizing:border-box;">' +
+                  '<div class="zx-memo-tplbar">' +
+                  '<span class="zx-memo-tpl-label">快捷模板：</span>' +
+                  ' <button type="button" class="layui-btn layui-btn-sm layui-btn-primary zx-memo-tpl" data-tpl="plan">交易计划</button>' +
+                  ' <button type="button" class="layui-btn layui-btn-sm layui-btn-primary zx-memo-tpl" data-tpl="watch">观察触发</button>' +
+                  ' <button type="button" class="layui-btn layui-btn-sm layui-btn-primary zx-memo-tpl" data-tpl="levels">关键位</button>' +
+                  ' <button type="button" class="layui-btn layui-btn-sm layui-btn-primary zx-memo-tpl" data-tpl="log">操作记录</button>' +
+                  '<span class="zx-memo-ts">' +
+                  (memoCreated ? "创建：" + memoCreated : "") +
+                  (memoCreated && memoUpdated ? " ｜ " : "") +
+                  (memoUpdated ? "更新：" + memoUpdated : "") +
+                  "</span></div>" +
+                  '<textarea class="zx-memo-editor" style="flex:1;resize:none;padding:10px;border:1px solid #d2d2d2;border-radius:4px;font-size:13px;line-height:1.6;" ' +
+                  'placeholder="记录自己的信息，如：买入理由/观察点/止损位…">' +
+                  memo
+                    .replace(/&/g, "&amp;")
+                    .replace(/</g, "&lt;")
+                    .replace(/>/g, "&gt;") +
+                  "</textarea>" +
+                  '<div style="padding-top:10px;text-align:right;">' +
+                  ' <button type="button" class="layui-btn layui-btn-primary zx-memo-cancel">取消</button>' +
+                  ' <button type="button" class="layui-btn zx-memo-save">保存</button>' +
+                  "</div></div>",
+                success: function (layero) {
+                  var $editor = layero.find(".zx-memo-editor");
+                  layero.find(".zx-memo-tpl").click(function () {
+                    var text = memoTemplates[$(this).data("tpl")] || "";
+                    if (!text) return;
+                    var ta = $editor.get(0);
+                    var s = ta.selectionStart;
+                    var ePos = ta.selectionEnd;
+                    var before = ta.value.slice(0, s);
+                    var after = ta.value.slice(ePos);
+                    // 自动补换行分隔，不覆盖已有内容；光标停到插入文本末尾
+                    if (before && !before.endsWith("\n")) before += "\n";
+                    if (after && !after.startsWith("\n")) after = "\n" + after;
+                    ta.value = before + text + after;
+                    var pos = (before + text).length;
+                    ta.focus();
+                    ta.setSelectionRange(pos, pos);
+                  });
+                  layero.find(".zx-memo-cancel").click(function () {
+                    layer.closeAll("page");
+                  });
+                  layero.find(".zx-memo-save").click(function () {
+                    var value = layero
+                      .find(".zx-memo-editor")
+                      .val()
+                      .trim();
+                    $.ajax({
+                      type: "POST",
+                      url: "/set_stock_zixuan",
+                      data: {
+                        opt: "MEMO",
+                        market: Utils.get_market(),
+                        group_name: ZiXuan.zx_group,
+                        code: code,
+                        memo: value,
+                        color: "",
+                        direction: "",
+                      },
+                      dataType: "json",
+                      success: function (res) {
+                        if (res["ok"]) {
+                          layer.closeAll("page");
+                          layer.msg(value ? "备注已保存" : "备注已清空");
+                          ZiXuan.render_zixuan_stocks();
+                          ZiXuan.stocks_update_rate();
+                        } else {
+                          layer.msg("保存失败");
+                        }
+                      },
+                      error: function () {
+                        layer.msg("保存失败");
+                      },
+                    });
+                  });
+                },
+              });
+            },
+            true
+          );
+        }
         // 虚拟分组"全部"：聚合视图，不可增删/排序/着色，仅可查看与打开资讯
         var isAll = ZiXuan.zx_group === "全部";
         var code_show_tpl = laytpl(
@@ -435,6 +583,34 @@ var ZiXuan = (function () {
             sort: false,
             width: col.width,
             templet: function (d) {
+              if (col.key === "memo" && col.editable) {
+                // 备注列：静态数据 + 点击整格弹出大窗编辑；
+                // 列格预览最多两行（-webkit-line-clamp），保证止损/触发价等关键字段可见
+                var memo = d.memo || "";
+                var escaped = String(memo)
+                  .replace(/&/g, "&amp;")
+                  .replace(/</g, "&lt;")
+                  .replace(/>/g, "&gt;")
+                  .replace(/"/g, "&quot;");
+                var view = escaped
+                  ? '<span class="zx-memo-view">' + escaped + "</span>"
+                  : '<span class="layui-font-12 layui-font-gray">＋备注</span>';
+                return (
+                  '<span class="zx-memo-cell" data-code="' +
+                  d.code +
+                  '" data-name="' +
+                  (d.name || d.code) +
+                  '" data-memo="' +
+                  escaped +
+                  '" data-memo-created="' +
+                  (d.memo_created || "") +
+                  '" data-memo-updated="' +
+                  (d.memo_updated || "") +
+                  '" title="点击编辑备注">' +
+                  view +
+                  "</span>"
+                );
+              }
               if (col.static) {
                 // 板块列：静态数据（/get_zixuan_stocks 返回），hover 显示全称
                 var bk = d.bkgn || [];
@@ -1408,7 +1584,7 @@ var ZiXuan = (function () {
               );
             } else if (act === "clear") {
               layer.confirm(
-                '确认清空分组 "' + gname + '" 中的所有股票吗？',
+                '确认清空分组 "' + gname + '" 中的所有股票吗？其备注将一并删除。',
                 { icon: 3, title: "警告" },
                 function (index) {
                   layer.close(index);
@@ -1430,7 +1606,7 @@ var ZiXuan = (function () {
               );
             } else if (act === "del") {
               layer.confirm(
-                '确认删除分组 "' + gname + '" 吗？组内股票将一并删除。',
+                '确认删除分组 "' + gname + '" 吗？组内股票及其备注将一并删除。',
                 { icon: 3, title: "警告" },
                 function (index) {
                   layer.close(index);

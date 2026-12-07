@@ -376,6 +376,27 @@ class ChartManager {
           window.AIPrediction.predict(manager);
         }
       });
+      // 24节气开关：仅日线生效；开启后节气以椭圆气泡标注在K线上方
+      // （同K线有背驰气泡时节气文字并入同一气泡；停牌/休市标注到下一交易日K线）
+      var buttonJieqi = global_widget.createButton();
+      var syncJieqiBtn = function () {
+        var enabled =
+          Utils.get_local_data(Charts.JIEQI_ENABLED_KEY) === "1";
+        buttonJieqi.textContent = enabled ? "24节气 ✓" : "24节气";
+        buttonJieqi.style.opacity = enabled ? "1" : "";
+      };
+      buttonJieqi.addEventListener("click", function () {
+        var enabled =
+          Utils.get_local_data(Charts.JIEQI_ENABLED_KEY) === "1";
+        Utils.set_local_data(
+          Charts.JIEQI_ENABLED_KEY,
+          enabled ? "0" : "1"
+        );
+        syncJieqiBtn();
+        manager.clear_draw_chanlun();
+        manager.debouncedDrawChanlun();
+      });
+      syncJieqiBtn();
       var buttonLoadAiPredict = global_widget.createButton();
       buttonLoadAiPredict.textContent = "显示AI预测";
       buttonLoadAiPredict.addEventListener("click", function () {
@@ -884,6 +905,11 @@ class ChartManager {
       });
     }
 
+    // 24节气标注（打开开关且日线）：节气并入/扩展背驰气泡列表，与背驰共用同一样式与拖动逻辑
+    if (this._jieqiWanted(symbolKey) && this._jieqiList) {
+      this._mergeJieqiIntoBcs(overlayBcs, barsResult);
+    }
+
     // 绘制买卖点
     // 待确认（未定型线）"?"号改走 DOM 覆盖层（底色方框+问号发光呼吸），
     // 已确认买卖点仍用 TV arrow shape；overlay 项仍登记进 mmds 供悬浮提示
@@ -934,6 +960,116 @@ class ChartManager {
     }
   }
 
+  // ===================== 24节气标注（仅日线） =====================
+  // 复用背驰椭圆气泡逻辑：同K线已有背驰气泡 → 节气文字并入该气泡一起显示；
+  // 否则节气单独以同样式气泡挂在该K线上方；停牌/休市 → 标注到下一根K线
+  _jieqiWanted(symbolKey) {
+    return (
+      Utils.get_local_data(Charts.JIEQI_ENABLED_KEY) === "1" &&
+      /_1D$/.test(symbolKey)
+    );
+  }
+
+  // 拉取当前K线时间范围内的节气列表（带缓存：范围变化才重新请求）
+  _ensureJieqiList(chartData) {
+    const bars = chartData.barsResult.bars;
+    if (!bars || bars.length === 0) return Promise.resolve(null);
+    const key =
+      chartData.symbolKey +
+      "_" +
+      bars[0].time +
+      "_" +
+      bars[bars.length - 1].time;
+    if (this._jieqiKey === key && this._jieqiList) {
+      return Promise.resolve(this._jieqiList);
+    }
+    if (this._jieqiLoadingKey === key) {
+      return this._jieqiLoadingPromise || Promise.resolve(null);
+    }
+    this._jieqiLoadingKey = key;
+    this._jieqiLoadingPromise = $.get(
+      "/tv/jieqi",
+      {
+        from: Math.floor(bars[0].time / 1000),
+        to: Math.floor(bars[bars.length - 1].time / 1000),
+      },
+      null,
+      "json"
+    )
+      .then((res) => {
+        if (res && res.s === "ok" && Array.isArray(res.list)) {
+          if (this._jieqiLoadingKey === key) {
+            this._jieqiKey = key;
+            this._jieqiList = res.list;
+          }
+          return res.list;
+        }
+        return null;
+      })
+      .catch(() => null)
+      .always(() => {
+        if (this._jieqiLoadingKey === key) this._jieqiLoadingKey = null;
+      });
+    return this._jieqiLoadingPromise;
+  }
+
+  // 将节气并入气泡列表（修改 overlayBcs / 返回新增项）
+  _mergeJieqiIntoBcs(overlayBcs, barsResult) {
+    const bars = barsResult.bars;
+    if (!bars || bars.length === 0 || !this._jieqiList) return;
+    // K线日期按交易所时区偏移（小时）取自然日；A股/港/期货 +8，美股 -5
+    const tzOffsets = {
+      a: 8,
+      hk: 8,
+      futures: 8,
+      currency: 8,
+      currency_spot: 8,
+      fx: 8,
+      us: -5,
+      ny_futures: -5,
+    };
+    const tz = (tzOffsets[Utils.get_market()] || 8) * 3600 * 1000;
+    const barDateStr = (t) =>
+      new Date(t + tz).toISOString().slice(0, 10);
+    this._jieqiList.forEach((jq) => {
+      // 找节气日起的第一根K线（停牌/休市标注到下一交易日）
+      let anchor = null;
+      for (let i = 0; i < bars.length; i++) {
+        if (barDateStr(bars[i].time) >= jq.date) {
+          anchor = bars[i];
+          break;
+        }
+      }
+      if (!anchor) return;
+      // 覆盖层坐标 api 使用"秒"级时间（与 bc.points.time 一致），
+      // bars[].time 为毫秒，须除以 1000 对齐，否则 x() 返回 null 气泡全部隐藏
+      const anchorTimeSec = Math.floor(anchor.time / 1000);
+      // 同K线已有背驰气泡：节气文字并入同一气泡；
+      // 多个节气落到同一根K线（长停牌/长假）时仅显示最近的一个（用户要求）
+      const existed = overlayBcs.find(
+        (bc) => bc.time === anchorTimeSec
+      );
+      if (existed) {
+        const isJieqiOnly = existed.key.indexOf('"jieqi"') >= 0;
+        if (isJieqiOnly) {
+          // 纯节气气泡：直接替换为最近的节气（key 不变以保留拖动偏移）
+          existed.text = jq.name;
+        } else if (existed.text.indexOf(jq.name) < 0) {
+          // 真实背驰气泡：保留背驰文字，节气部分替换为最近的一个
+          existed.text = existed.text.split("｜")[0] + "｜" + jq.name;
+        }
+        return;
+      }
+      // 无背驰气泡：节气单独成气泡（锚在该K线高点上方）
+      overlayBcs.push({
+        key: JSON.stringify({ jieqi: jq.date, name: jq.name }),
+        time: anchorTimeSec,
+        price: anchor.high,
+        text: jq.name,
+      });
+    });
+  }
+
   // 绘制缠论图表
   draw_chanlun() {
     const code_start = performance.now();
@@ -943,6 +1079,28 @@ class ChartManager {
     this.currentSymbolKey = chartData.symbolKey;
 
     console.log("Drawing chart for:", chartData.symbolKey);
+
+    // 24节气开关开启且为日线：先确保节气数据就绪再绘制（缓存命中时同步绘制）
+    if (this._jieqiWanted(chartData.symbolKey)) {
+      const listPromise = this._ensureJieqiList(chartData);
+      if (
+        !this._jieqiList ||
+        !listPromise ||
+        listPromise !== Promise.resolve(this._jieqiList)
+      ) {
+        listPromise.then(() => {
+          // 节气数据到位后重绘一次（标的/周期未变时）
+          const latest = this.getChartData();
+          if (latest && latest.symbolKey === chartData.symbolKey) {
+            this.drawChartElements(latest);
+          }
+        });
+        return;
+      }
+    } else {
+      this._jieqiList = null;
+      this._jieqiKey = null;
+    }
 
     // 绘制所有图表元素
     this.drawChartElements(chartData);
@@ -958,6 +1116,9 @@ var Charts = (function () {
   const managers = {};
 
   return {
+    // 24节气开关的 localStorage 持久化 key
+    JIEQI_ENABLED_KEY: "cl_jieqi_enabled",
+
     // 图表展示
     show_tv_chart: function (id) {
       const chartManager = new ChartManager(id).init();

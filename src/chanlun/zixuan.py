@@ -152,6 +152,16 @@ class ZiXuan:
                 "name": _stock.stock_name,
                 "color": _stock.stock_color,
                 "memo": _stock.stock_memo,
+                "memo_created": (
+                    _stock.memo_created_dt.strftime("%Y-%m-%d %H:%M")
+                    if _stock.memo_created_dt
+                    else ""
+                ),
+                "memo_updated": (
+                    _stock.memo_updated_dt.strftime("%Y-%m-%d %H:%M")
+                    if _stock.memo_updated_dt
+                    else ""
+                ),
                 "add_datetime": _stock.add_datetime,
             }
             for _stock in stocks
@@ -214,6 +224,21 @@ class ZiXuan:
         if zx_group == ZX_GROUP_ALL:
             return False
         db.zx_update_stock_name(self.market_type, zx_group, code, rename)
+        return True
+
+    def memo_stock(self, zx_group, code, memo):
+        """
+        修改指定代码的备注；虚拟分组"全部"下保存时，
+        将备注写入该代码实际所在的各个分组
+        """
+        if zx_group == ZX_GROUP_ALL:
+            groups = [_g["zx_name"] for _g in self.query_code_zx_names(code)]
+            if not groups:
+                return False
+            for _g in groups:
+                db.zx_update_stock_memo(self.market_type, _g, code, memo)
+            return True
+        db.zx_update_stock_memo(self.market_type, zx_group, code, memo)
         return True
 
     def sort_top_stock(self, zx_group, code):
