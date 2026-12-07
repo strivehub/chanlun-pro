@@ -130,6 +130,28 @@ def _detect_proxy() -> tuple[str, int] | None:
         return None
 
 
+def hist_mark_file(market: str, code: str, frequency: str):
+    """
+    历史补齐标记文件路径（唯一构造方：market/code/frequency → mark 文件）。
+    kline_cache 的invalidate 等外部清理逻辑必须经由本模块函数，
+    禁止自行拼接路径（历史原因曾两处复制粘贴，布局改动会静默失配）。
+    """
+    from chanlun.config import get_data_path
+
+    _dir = get_data_path() / "kline_sync_marks" / market
+    if _dir.is_dir() is False:
+        _dir.mkdir(parents=True)
+    return _dir / f"{code}_{frequency}.mark"
+
+
+def clear_hist_mark(market: str, code: str, frequency: str) -> bool:
+    """删除历史补齐标记文件；文件不存在也返回 True（幂等）"""
+    _f = hist_mark_file(market, code, frequency)
+    if _f.is_file():
+        _f.unlink()
+    return True
+
+
 class KlineSyncer:
     """K线数据自动同步器"""
 
@@ -159,12 +181,7 @@ class KlineSyncer:
 
     def _hist_mark_file(self, code: str, frequency: str):
         """上市以来历史补齐标记文件路径（每个 code+freq 一个，存在即表示已补齐）"""
-        from chanlun.config import get_data_path
-
-        _dir = get_data_path() / "kline_sync_marks" / self.market
-        if _dir.is_dir() is False:
-            _dir.mkdir(parents=True)
-        return _dir / f"{code}_{frequency}.mark"
+        return hist_mark_file(self.market, code, frequency)
 
     def _write_hist_mark(self, code: str, frequency: str):
         """写入历史补齐标记（内容为标记时间，便于排查）"""

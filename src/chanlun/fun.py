@@ -4,6 +4,7 @@ import os
 import pathlib
 import time
 from functools import wraps
+from threading import Lock
 
 import pytz
 from tzlocal import get_localzone
@@ -100,12 +101,17 @@ def get_logger(filename=None, level=logging.INFO) -> logging.Logger:
 
 
 def singleton(cls):
+    # 加锁保证线程安全：两个线程同时首次调用时，
+    # 原实现会各自构造一次实例（DB 这类重量级单例会双建引擎）
+    lock = Lock()
     instance = {}
 
     @wraps(cls)
     def wrapper(*args, **kwargs):
         if cls not in instance:
-            instance[cls] = cls(*args, **kwargs)
+            with lock:
+                if cls not in instance:
+                    instance[cls] = cls(*args, **kwargs)
         return instance[cls]
 
     return wrapper

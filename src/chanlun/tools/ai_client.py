@@ -14,11 +14,21 @@ class AIConfig:
     model: str
 
 
+# 各 AI 平台的默认 API URL（OpenAI 兼容格式）：
+# 配置中 AI_API_URL 留空时按平台回退，避免用户只填 provider+key 时调不通
+_PROVIDER_DEFAULT_URLS = {
+    "deepseek": "https://api.deepseek.com",
+    "siliconflow": "https://api.siliconflow.cn/v1/",
+}
+
+
 def resolve_ai_config(config_module=config) -> AIConfig:
     provider = getattr(config_module, "AI_PROVIDER", "").strip().lower()
     api_url = getattr(config_module, "AI_API_URL", "").strip()
     api_key = getattr(config_module, "AI_API_KEY", "").strip()
     model = getattr(config_module, "AI_MODEL", "").strip()
+    if api_url == "" and provider in _PROVIDER_DEFAULT_URLS:
+        api_url = _PROVIDER_DEFAULT_URLS[provider]
     return AIConfig(provider=provider, api_url=api_url, api_key=api_key, model=model)
 
 

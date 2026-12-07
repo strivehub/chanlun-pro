@@ -113,14 +113,10 @@ class KlineCache:
                         f"{code} {frequency}：{e}"
                     )
                 try:
-                    _mark = (
-                        config.get_data_path()
-                        / "kline_sync_marks"
-                        / self.market
-                        / f"{code}_{frequency}.mark"
-                    )
-                    if _mark.is_file():
-                        _mark.unlink()
+                    # 标记文件路径由 kline_sync 统一收口，避免两处复制路径规则失配
+                    from chanlun import kline_sync
+
+                    kline_sync.clear_hist_mark(self.market, code, frequency)
                 except Exception as e:  # noqa: BLE001
                     log.error(
                         f"kline_cache invalidate 删除历史补齐标记失败 {self.market} "

@@ -1,9 +1,4 @@
-import base64
-import hashlib
-import hmac
 import json
-import time
-import urllib.parse
 from typing import Union
 
 import lark_oapi as lark
@@ -28,24 +23,6 @@ def config_get_proxy():
     }
 
 
-def config_get_dingding_keys(market):
-    db_dd_key = db.cache_get("dd_keys")
-    if db_dd_key is not None and db_dd_key["token"] != "" and db_dd_key["secret"] != "":
-        return db_dd_key
-    if market == "a":
-        return config.DINGDING_KEY_A
-    if market == "a":
-        return config.DINGDING_KEY_HK
-    if market == "us":
-        return config.DINGDING_KEY_US
-    if market == "futures":
-        return config.DINGDING_KEY_FUTURES
-    if market == "currency":
-        return config.DINGDING_KEY_CURRENCY
-
-    return None
-
-
 def config_get_feishu_keys(market):
     db_fs_key = db.cache_get("fs_keys")
     if (
@@ -59,56 +36,18 @@ def config_get_feishu_keys(market):
             "app_secret": db_fs_key["fs_app_secret"],
             "user_id": db_fs_key["fs_user_id"],
         }
-    keys = config.FEISHU_KEYS["default"]
+    # 注意：config.FEISHU_KEYS 的子 dict 是引用，必须拷贝后再改写，
+    # 否则 keys["user_id"]=... 会污染全局配置对象
+    keys = dict(config.FEISHU_KEYS["default"])
     if market in config.FEISHU_KEYS.keys():
-        keys = config.FEISHU_KEYS[market]
+        keys.update(config.FEISHU_KEYS[market])
     keys["user_id"] = config.FEISHU_KEYS["user_id"]
     return keys
 
 
-# 旧版的API接口已经下架，不能新增了，后续使用 飞书的 消息接口
-def send_dd_msg(market: str, msg: Union[str, dict]):
-    """
-    发送钉钉消息
-    https://open.dingtalk.com/document/robots/custom-robot-access
-
-    :param market:
-    :param msg: 如果类型是 str 则发送文本消息，dict 发送 markdown 消息 (dict demo {'title': '标题', 'text': 'markdown内容'})
-    :return:
-    """
-    dd_info = config_get_dingding_keys(market)
-    if dd_info is None or dd_info["token"] == "" or dd_info["secret"] == "":
-        return True
-
-    url = "https://oapi.dingtalk.com/robot/send?access_token=%s&timestamp=%s&sign=%s"
-
-    def sign():
-        timestamp = str(round(time.time() * 1000))
-        secret = dd_info["secret"]
-        secret_enc = secret.encode("utf-8")
-        string_to_sign = "{}\n{}".format(timestamp, secret)
-        string_to_sign_enc = string_to_sign.encode("utf-8")
-        hmac_code = hmac.new(
-            secret_enc, string_to_sign_enc, digestmod=hashlib.sha256
-        ).digest()
-        _sign = urllib.parse.quote_plus(base64.b64encode(hmac_code))
-        return timestamp, _sign
-
-    t, s = sign()
-    url = url % (dd_info["token"], t, s)
-    if isinstance(msg, str):
-        requests.post(
-            url,
-            json={
-                "msgtype": "text",
-                "text": {"content": msg},
-            },
-        )
-    else:
-        requests.post(url, json={"msgtype": "markdown", "markdown": msg})
-
-    # print(res.text)
-    return True
+# 说明：原钉钉消息函数（config_get_dingding_keys/send_dd_msg）已删除——
+# 钉钉旧版机器人 API 已下架，config.py 中无任何 DINGDING_KEY_* 配置，
+# 且全仓无活调用（仅 2 处注释引用）。消息通知统一走飞书 send_fs_msg。
 
 
 def send_fs_msg(market, title, contents: Union[str, list]):

@@ -9,11 +9,20 @@
     from chanlun.cl import CL
 """
 
+import logging
 import os
 import platform
 
 # 环境变量 CL_ENGINE=opensource 时，使用开源自研引擎（无需 pyarmor 授权）
 # 不设置或设置其它值时，行为与原来完全一致（加载加密的 cl_fast）
+if os.environ.get("CL_ENGINE") is None:
+    # 未显式指定引擎时给出提示：无 pyarmor 授权的环境会因加载加密 cl_fast 而启动失败
+    # （此前静默走加密分支，用户只能看到难以定位的底层报错）
+    logging.getLogger(__name__).warning(
+        "未设置 CL_ENGINE 环境变量，默认加载加密 cl_fast 引擎；"
+        "开源自研引擎请设置 CL_ENGINE=opensource 后重启"
+    )
+
 if os.environ.get("CL_ENGINE", "").lower() in ("opensource", "os"):
     from chanlun import cl_opensource as cl
 else:

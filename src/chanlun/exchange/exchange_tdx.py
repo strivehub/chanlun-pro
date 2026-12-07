@@ -170,6 +170,9 @@ class ExchangeTDX(Exchange):
         ]
 
         self.g_all_stocks = __all_stocks
+        # 构建 code -> 股票信息 的字典索引，
+        # 供 to_tdx_code/stock_info O(1) 查找（原为 5000+ 股票线性扫描）
+        self.g_all_stocks_index = {_s["code"]: _s for _s in __all_stocks}
         # print(f"股票共获取数量：{len(self.g_all_stocks)}")
         return self.g_all_stocks
 
@@ -196,9 +199,9 @@ class ExchangeTDX(Exchange):
             _type = "stock_cn"
         else:
             all_stocks = self.all_stocks()
-            stock = [_s for _s in all_stocks if _s["code"] == code]
+            stock = self.g_all_stocks_index.get(code)
             if stock:
-                _type = stock[0]["type"]
+                _type = stock["type"]
             else:
                 # 列表中查不到（如代理网络下部分列表页拉取失败被跳过），
                 # 按代码规则兜底分类，避免类型为 None 导致行情完全不可用
@@ -394,9 +397,9 @@ class ExchangeTDX(Exchange):
         获取股票名称
         """
         all_stock = self.all_stocks()
-        stock = [_s for _s in all_stock if _s["code"] == code]
+        stock = self.g_all_stocks_index.get(code)
         if stock:
-            return stock[0]
+            return stock
         # 列表中查不到（如代理网络下部分列表页拉取失败被跳过），
         # 按代码规则兜底构造基本信息，避免 Web 端 /tv/symbols 等接口报错
         market = code[:3]

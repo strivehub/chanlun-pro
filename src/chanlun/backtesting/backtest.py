@@ -34,6 +34,18 @@ from chanlun.exchange.exchange import (
 )
 
 
+def filter_loop_datetimes(
+    loop_datetime_list: dict, begin_start_dt: datetime.datetime
+) -> None:
+    """
+    就地过滤回测回放起始时间点。
+    注意：必须把过滤结果写回 dict（原先在 dict.values() 循环里重绑定循环变量，
+    过滤完全不生效）；提取为独立函数便于单测。
+    """
+    for _k, _dts in loop_datetime_list.items():
+        loop_datetime_list[_k] = [_d for _d in _dts if _d >= begin_start_dt]
+
+
 class BackTest:
     """
     回测类
@@ -233,8 +245,7 @@ class BackTest:
 
         if begin_start_dt is not None:
             self.log.info(f"起始数据回放位置：{begin_start_dt}")
-            for _dts in self.datas.loop_datetime_list.values():
-                _dts = [_d for _d in _dts if _d >= begin_start_dt]
+            filter_loop_datetimes(self.datas.loop_datetime_list, begin_start_dt)
 
         _st = time.time()
 

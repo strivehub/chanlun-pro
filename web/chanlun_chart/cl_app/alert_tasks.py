@@ -30,32 +30,18 @@ class AlertTasks(object):
             # print(al)
             if _t.is_run == 1:
                 # 根据interval_minutes设置定时任务
-                if _t.interval_minutes < 60:
-                    # 60分钟以下，按分钟运行
-                    _job = self.scheduler.add_job(
-                        func=self.alert_run,
-                        trigger="cron",
-                        args={_t.id},
-                        id=str(_t.id),
-                        name=f"监控-{_t.task_name}",
-                        minute=f"*/{_t.interval_minutes}",
-                        second="0",
-                        misfire_grace_time=30,  # 允许错过后30秒内补执行
-                    )
-                else:
-                    # 60分钟及以上，按小时运行
-                    hours = _t.interval_minutes // 60
-                    _job = self.scheduler.add_job(
-                        func=self.alert_run,
-                        trigger="cron",
-                        args={_t.id},
-                        id=str(_t.id),
-                        name=f"监控-{_t.task_name}",
-                        hour=f"*/{hours}",
-                        minute="0",
-                        second="0",
-                        misfire_grace_time=30,  # 允许错过后30秒内补执行
-                    )
+                # 统一使用 interval 触发器按精确分钟间隔执行：
+                # （原实现为 cron 触发器，60 分钟以上非整小时间隔会退化——
+                # 如 90 分钟变成 hour="*/1" 每小时执行；args 原为 set 字面量，多参即错）
+                _job = self.scheduler.add_job(
+                    func=self.alert_run,
+                    trigger="interval",
+                    args=[_t.id],
+                    id=str(_t.id),
+                    name=f"监控-{_t.task_name}",
+                    minutes=max(1, _t.interval_minutes),  # 间隔至少 1 分钟，防 0 配置狂刷
+                    misfire_grace_time=30,  # 允许错过后30秒内补执行
+                )
 
                 self.task_ids.append(_job.id)
         return True

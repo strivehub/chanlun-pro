@@ -21,6 +21,16 @@ from chanlun.file_db import FileCacheDB
 from chanlun.tools import tdx_best_ip as best_ip
 
 
+def calc_tick_rate(price: float, pre_close: float) -> float:
+    """
+    计算涨跌幅（%）。分母必须用昨收 pre_close：
+    此前误用现价 price 作分母，导致涨跌幅整体偏小（如价格翻倍时仅显示 50%）。
+    """
+    if not pre_close or pre_close <= 0 or price is None:
+        return 0
+    return round((price - pre_close) / pre_close * 100, 2)
+
+
 @fun.singleton
 class ExchangeTDXFutures(Exchange):
     """
@@ -342,16 +352,7 @@ class ExchangeTDXFutures(Exchange):
                         high=_quote["high"],
                         volume=_quote["zongliang"],
                         open=_quote["open"],
-                        rate=(
-                            round(
-                                (_quote["price"] - _quote["pre_close"])
-                                / _quote["price"]
-                                * 100,
-                                2,
-                            )
-                            if _quote["price"] > 0
-                            else 0
-                        ),
+                        rate=calc_tick_rate(_quote["price"], _quote["pre_close"]),
                     )
         return ticks
 
@@ -391,16 +392,7 @@ class ExchangeTDXFutures(Exchange):
                         high=_quote["ZuiGao"],
                         volume=_quote["ZongLiang"],
                         open=_quote["JinKai"],
-                        rate=(
-                            round(
-                                (_quote["MaiChu"] - _quote["ZuoJie"])
-                                / _quote["MaiChu"]
-                                * 100,
-                                2,
-                            )
-                            if _quote["MaiChu"] > 0
-                            else 0
-                        ),
+                        rate=calc_tick_rate(_quote["MaiChu"], _quote["ZuoJie"]),
                     )
         return ticks
 

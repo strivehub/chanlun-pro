@@ -251,16 +251,17 @@ class TableByCache(Base):
 class TableByZxGroup(Base):
     # 自选组列表
     __tablename__ = "cl_zixuan_groups"
-    __table_args__ = (
-        UniqueConstraint("market", "zx_group", name="table_market_group_unique"),
-    )
     market = Column(String(20), primary_key=True, comment="市场")
     zx_group = Column(String(20), primary_key=True, comment="自选组名称")
     add_dt = Column(DateTime, comment="添加时间")
     zx_color = Column(String(20), default="", comment="分组颜色")
     zx_sort = Column(Integer, default=0, comment="显示顺序")
-    # 添加配置设置编码
-    __table_args__ = {"mysql_collate": "utf8mb4_general_ci"}
+    # 添加配置设置编码（注意：__table_args__ 只能赋值一次，
+    # 唯一约束与 mysql_collate 需合并在同一个元组里，二次赋值会静默覆盖前者）
+    __table_args__ = (
+        UniqueConstraint("market", "zx_group", name="table_market_group_unique"),
+        {"mysql_collate": "utf8mb4_general_ci"},
+    )
 
 
 class TableByZixuan(Base):
@@ -709,9 +710,6 @@ class DB:
         class TableByKlines(Base):
             # 表名
             __tablename__ = table_name
-            __table_args__ = (
-                UniqueConstraint("code", "dt", "f", name="table_code_dt_f_unique"),
-            )
             # 表结构
             code = Column(String(20), primary_key=True, comment="标的代码")
             dt = Column(DateTime, primary_key=True, comment="日期")
@@ -721,10 +719,13 @@ class DB:
             h = Column(Float)
             l = Column(Float)
             v = Column(Float)
-            # 添加配置设置编码
-            __table_args__ = {
-                "mysql_collate": "utf8mb4_general_ci",
-            }
+            # 添加配置设置编码（__table_args__ 只能赋值一次，约束与 collate 合并）
+            __table_args__ = (
+                UniqueConstraint("code", "dt", "f", name="table_code_dt_f_unique"),
+                {
+                    "mysql_collate": "utf8mb4_general_ci",
+                },
+            )
 
         if market == Market.FUTURES.value:
             # 期货市场，添加持仓列
@@ -1601,11 +1602,12 @@ class DB:
         """
         with self.Session() as session:
             # 相同的 market,code/mark_time/mark_label 只能有一个，先删除一下
-            session.query(TableByTVMarks).filter(
-                TableByTVMarks.market == market,
-                TableByTVMarks.stock_code == stock_code,
-                TableByTVMarks.mark_time == mark_time,
-                TableByTVMarks.mark_label == mark_label,
+            # 注意：价格标记表是 TableByTVMarksPrice，去重必须查删同一张表
+            session.query(TableByTVMarksPrice).filter(
+                TableByTVMarksPrice.market == market,
+                TableByTVMarksPrice.stock_code == stock_code,
+                TableByTVMarksPrice.mark_time == mark_time,
+                TableByTVMarksPrice.mark_label == mark_label,
             ).delete()
 
             mark = TableByTVMarksPrice(
@@ -1646,8 +1648,10 @@ class DB:
 
     def marks_del_by_price(self, market: str, mark_label: str):
         with self.Session() as session:
+            # 注意：filter 必须统一使用价格标记表 TableByTVMarksPrice，
+            # 混用 TableByTVMarks 会生成跨表 WHERE，删除行为不可预期
             session.query(TableByTVMarksPrice).filter(
-                TableByTVMarks.market == market,
+                TableByTVMarksPrice.market == market,
                 TableByTVMarksPrice.mark_label == mark_label,
             ).delete(synchronize_session=False)
             session.commit()

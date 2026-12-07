@@ -1,3 +1,4 @@
+import copy
 import math
 
 import numpy as np
@@ -295,8 +296,11 @@ def query_cl_chart_config(
     config: dict = db.cache_get(f"cl_config_{market}_{code}{suffix}")
     if config is None:
         config: dict = db.cache_get(f"cl_config_{market}_common{suffix}")
-    # 默认配置设置，用于在前台展示设置值
-    default_config = {
+    return merge_default_chart_config(config)
+
+
+# 默认配置设置，用于在前台展示设置值（模块级常量，避免每次调用重建 ~100 键字典）
+_DEFAULT_CHART_CONFIG = {
         "config_use_type": "common",
         # 个人定制配置
         "kline_qk": Config.KLINE_QK_NONE.value,
@@ -392,14 +396,19 @@ def query_cl_chart_config(
         "chart_idx_cci_period": 14,
         "chart_idx_kdj_period": "9,3,3",
         "chart_qstd": "xd,0",
-    }
+}
 
+
+def merge_default_chart_config(config: dict | None) -> dict:
+    """
+    补全缺失的默认配置键；config 为 None 时返回默认配置的深拷贝
+    （深拷贝防止调用方改写返回值污染 _DEFAULT_CHART_CONFIG 常量）
+    """
     if config is None:
-        return default_config
-    for _key, _val in default_config.items():
+        return copy.deepcopy(_DEFAULT_CHART_CONFIG)
+    for _key, _val in _DEFAULT_CHART_CONFIG.items():
         if _key not in config.keys():
             config[_key] = _val
-
     return config
 
 
@@ -422,10 +431,8 @@ def set_cl_chart_config(
         db.cache_del(f"cl_config_{market}_{code}{suffix}")
 
     for new_key, new_val in config.items():
-        if new_key in old_config:
-            old_config[new_key] = new_val
-        else:
-            old_config[new_key] = new_val
+        # 注意：新键直接写入，旧键直接覆盖，两类情况处理一致（原 if/else 两分支完全相同）
+        old_config[new_key] = new_val
 
     db.cache_set(
         f"cl_config_{market}_{code if config['config_use_type'] == 'custom' else 'common'}{suffix}",

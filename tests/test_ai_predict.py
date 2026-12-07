@@ -1,5 +1,12 @@
 import json
 import datetime
+import os
+import sys
+from pathlib import Path
+
+# 与其他测试一致：必须在 import chanlun 之前设置引擎并注入 src 路径
+os.environ.setdefault("CL_ENGINE", "opensource")
+sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from chanlun.cl_interface import Kline
 from chanlun.tools.ai_predict import format_recent_kline_ma_table
@@ -172,8 +179,10 @@ def test_fill_missing_times_updates_classification_paths_and_levels():
     filled = AITrendPredict.fill_missing_times(data, FakeCD(), "1m")
 
     assert filled["complete_classification"]["classes"][0]["bis"][0]["points"] == [
+        # 末端点按 step_seconds*5 拉伸（c408e101 优化AI前端显示有意为之）：
+        # bar_offset=4 → 1767231000 + 4*60*5 = 1767232200
         {"price": 11.0, "time": 1767231120},
-        {"price": 13.0, "time": 1767231240},
+        {"price": 13.0, "time": 1767232200},
     ]
     assert (
         filled["complete_classification"]["classes"][0]["levels"][0]["time"]
