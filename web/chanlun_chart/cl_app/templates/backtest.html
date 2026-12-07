@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh">
 <head>
-  <title>缂犺鍥炴祴瀛︿範</title>
+  <title>缠论回测学习</title>
   <link rel="shortcut icon" href="{{ url_for('static', filename='favicon.ico') }}" />
   <link rel="stylesheet" href="{{ url_for('static', filename='css/layui.css') }}" />
   <link rel="stylesheet" href="{{ url_for('static', filename='css/layui-theme-dark.css') }}" />
@@ -9,7 +9,7 @@
 </head>
 <body>
   <div class="bt-container">
-    <!-- 宸︿晶鍥捐〃鍖?-->
+    <!-- 左侧图表区 -->
     <div class="bt-charts" id="bt-charts">
       <div class="bt-chart-small" id="bt-chart-small">
         <div id="tv_chart_small" style="width:100%;height:100%;"></div>
@@ -18,20 +18,20 @@
         <div id="tv_chart_high" style="width:100%;height:100%;"></div>
       </div>
     </div>
-    <!-- 鍙充晶鎿嶄綔鍖?-->
+    <!-- 右侧操作区 -->
     <div class="bt-panel" id="bt-panel">
       <div class="bt-panel-section">
-        <h3>鎿嶄綔鎺у埗</h3>
+        <h3>操作控制</h3>
         <div class="bt-btn-group">
-          <button class="layui-btn layui-btn-normal" id="bt-btn-start">寮€濮?/button>
-          <button class="layui-btn" id="bt-btn-pause">鏆傚仠</button>
+          <button class="layui-btn layui-btn-normal" id="bt-btn-start">开始</button>
+          <button class="layui-btn" id="bt-btn-pause">暂停</button>
           <br />
-          <button class="layui-btn layui-btn-warm" id="bt-btn-stop">閲嶆柊寮€濮?/button>
-          <button class="layui-btn layui-btn-primary" id="bt-btn-records">鍥炴祴璁板綍</button>
+          <button class="layui-btn layui-btn-warm" id="bt-btn-stop">重新开始</button>
+          <button class="layui-btn layui-btn-primary" id="bt-btn-records">回测记录</button>
         </div>
-        <div>* 鍙娇鐢ㄧ┖鏍奸敭杩涜鍥炴斁鎺у埗</div>
+        <div>* 可使用空格键进行回放控制</div>
         <div class="bt-speed">
-          <label>鍥炴斁閫熷害: <span id="bt-speed-label">2s</span></label>
+          <label>回放速度: <span id="bt-speed-label">2s</span></label>
           <input type="range" id="bt-speed-slider" min="1" max="20" value="4" step="1" />
           <div class="bt-speed-range">
             <span>0.5s</span><span>10s</span>
@@ -40,31 +40,31 @@
       </div>
       <hr>
       <div class="bt-panel-section">
-        <h3>鑲＄エ淇℃伅</h3>
-        <div>鑲＄エ: <span id="bt-stock-id">--</span></div>
-        <div>鍛ㄦ湡: <span id="bt-freqs">--</span></div>
-        <div>杩涘害: <span id="bt-progress">--</span></div>
-        <div>褰撳墠鏃堕棿: <span id="bt-current-time">--</span></div>
+        <h3>股票信息</h3>
+        <div>股票: <span id="bt-stock-id">--</span></div>
+        <div>周期: <span id="bt-freqs">--</span></div>
+        <div>进度: <span id="bt-progress">--</span></div>
+        <div>当前时间: <span id="bt-current-time">--</span></div>
       </div>
       <hr>
       <div class="bt-panel-section">
-        <h3>璧勯噾鐘跺喌</h3>
-        <div>鍒濆璧勯噾: <span id="bt-init-capital">楼100,000</span></div>
-        <div>褰撳墠璧勯噾: <span id="bt-current-capital">楼100,000</span></div>
-        <div>鎸佷粨甯傚€? <span id="bt-position-value">楼0</span></div>
-        <div>娴姩鐩堜簭: <span id="bt-pnl">0.00%</span></div>
+        <h3>资金状况</h3>
+        <div>初始资金: <span id="bt-init-capital">¥100,000</span></div>
+        <div>当前资金: <span id="bt-current-capital">¥100,000</span></div>
+        <div>持仓市值: <span id="bt-position-value">¥0</span></div>
+        <div>浮动盈亏: <span id="bt-pnl">0.00%</span></div>
       </div>
       <hr>
       <div class="bt-panel-section">
-        <h3>褰撳墠鎸佷粨</h3>
-        <div id="bt-position-display">鏃犳寔浠?/div>
+        <h3>当前持仓</h3>
+        <div id="bt-position-display">无持仓</div>
       </div>
       <hr>
       <div class="bt-panel-section">
-        <h3>浜ゆ槗鎿嶄綔</h3>
-        <div>褰撳墠浠锋牸: <span id="bt-current-price">--</span></div>
+        <h3>交易操作</h3>
+        <div>当前价格: <span id="bt-current-price">--</span></div>
         <div class="bt-trade-form">
-          <label>鏁伴噺(鑲?: <input type="number" id="bt-trade-qty" value="100" min="100" step="100" /></label>
+          <label>数量(股): <input type="number" id="bt-trade-qty" value="100" min="100" step="100" /></label>
           <div class="bt-pct-btns">
             <button type="button" class="bt-pct-btn" data-pct="0.25">25%</button>
             <button type="button" class="bt-pct-btn" data-pct="0.5">50%</button>
@@ -72,17 +72,17 @@
             <button type="button" class="bt-pct-btn" data-pct="1">100%</button>
           </div>
           <div class="bt-trade-btns">
-            <button class="layui-btn layui-btn-danger" id="bt-btn-buy">涔板叆锛堝仛澶氾級</button>
-            <button class="layui-btn layui-btn-danger" id="bt-btn-sell">鍗栧嚭锛堝仛绌猴級</button>
-            <button class="layui-btn" id="bt-btn-close">骞充粨</button>
+            <button class="layui-btn layui-btn-danger" id="bt-btn-buy">买入（做多）</button>
+            <button class="layui-btn layui-btn-danger" id="bt-btn-sell">卖出（做空）</button>
+            <button class="layui-btn" id="bt-btn-close">平仓</button>
           </div>
         </div>
       </div>
       <hr>
       <div class="bt-panel-section">
-        <h3>浜ゆ槗璁板綍</h3>
+        <h3>交易记录</h3>
         <table class="layui-table" id="bt-trade-records" style="font-size:12px;">
-          <thead><tr><th>鏃堕棿</th><th>鏂瑰悜</th><th>浠锋牸</th><th>鏁伴噺</th><th>鐩堜簭</th></tr></thead>
+          <thead><tr><th>时间</th><th>方向</th><th>价格</th><th>数量</th><th>盈亏</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
@@ -91,7 +91,7 @@
 
   <script src="{{ url_for('static', filename='jquery-3.7.0.min.js') }}"></script>
   <script src="{{ url_for('static', filename='layui.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/bull_loading.js') }}?version=1.0.1"></script>
+  <script src="{{ url_for('static', filename='js/bull_loading.js') }}?version=1.0.2"></script>
   <script src="{{ url_for('static', filename='charting_library/charting_library.standalone.js') }}?version=1.0.0"></script>
   <script src="{{ url_for('static', filename='js/tv_indicators/chart_idx_ama.js') }}"></script>
   <script src="{{ url_for('static', filename='js/tv_indicators/chart_idx_atr.js') }}"></script>

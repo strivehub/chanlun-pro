@@ -37,8 +37,9 @@
   overflow: hidden;
   isolation: isolate;
   background: transparent;
-  opacity: 0;
-  transition: opacity 0.16s ease;
+  /* 舞台默认可见：CSS 纯动画（线条/尘土/阴影）与文字同帧渲染，
+     不再等待 webm 视频加载（此前 opacity:0 + is-ready 门控导致
+     网络差/后端卡顿时动画晚于文字出现） */
   -webkit-mask-image:
     linear-gradient(to right, transparent 0%, #000 8%, #000 100%),
     linear-gradient(to top, transparent 0%, #000 10%, #000 100%);
@@ -49,9 +50,6 @@
     linear-gradient(to top, transparent 0%, #000 10%, #000 100%);
   mask-composite: intersect;
   mask-repeat: no-repeat;
-}
-.cl-bull-loading.is-ready .cl-bull-loading__stage {
-  opacity: 1;
 }
 .cl-bull-loading--compact .cl-bull-loading__stage,
 .cl-bull-loading--inline .cl-bull-loading__stage {
@@ -173,8 +171,15 @@
   width: 94%;
   height: auto;
   transform: translateX(-50%);
+  /* is-ready 门控只作用于视频本身：webm 加载完成前保持透明
+     （避免黑块闪烁），完成后无缝淡入叠加在 CSS 动画之上 */
+  opacity: 0;
+  transition: opacity 0.16s ease;
   animation: clBullCharge 0.55s ease-in-out infinite alternate;
   will-change: transform;
+}
+.cl-bull-loading.is-ready .cl-bull-loading__video {
+  opacity: 1;
 }
 .cl-bull-loading__text {
   max-width: 420px;

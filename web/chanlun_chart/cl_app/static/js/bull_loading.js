@@ -9,6 +9,18 @@
     ? scriptSrc.replace(/\/js\/bull_loading\.js(?:\?.*)?$/, "/css/bull_loading.css")
     : "/static/css/bull_loading.css") + version;
   var styleId = "cl-bull-loading-style";
+  var prefetchId = "cl-bull-loading-prefetch";
+
+  // 页面加载时即低优先级预取 webm（1.79MB），浏览器空闲时暖好 HTTP 缓存；
+  // 真正展示 loading 时 video 请求直接命中缓存，不再受后端长任务挤占的影响
+  if (!document.getElementById(prefetchId)) {
+    var prefetch = document.createElement("link");
+    prefetch.id = prefetchId;
+    prefetch.rel = "prefetch";
+    prefetch.as = "fetch";
+    prefetch.href = videoUrl;
+    document.head.appendChild(prefetch);
+  }
 
   function ensureStyle() {
     if (document.getElementById(styleId)) return;
