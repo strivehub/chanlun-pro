@@ -50,6 +50,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 from tornado.httpserver import HTTPServer
 from tornado.ioloop import IOLoop
+from tornado.web import Application as TornadoApplication
+from tornado.web import FallbackHandler, StaticFileHandler
 from tornado.wsgi import WSGIContainer
 
 import chanlun.encodefix  # Fix Windows print 乱码问题  # noqa: F401
@@ -249,7 +251,20 @@ if __name__ == "__main__":
 
         app = create_app()
 
-        s = HTTPServer(WSGIContainer(app, executor=ThreadPoolExecutor(10)))
+        # 静态资源（CSS/JS/webm 等）由 Tornado 原生异步直接服务，绕过 Flask 的
+        # WSGI 线程池：计算任务占满 10 个 executor 线程时（如双窗口冷全量计算
+        # 70-90s），静态请求不再排队——否则加载动画期间 webm 视频请求被卡住，
+        # 牛人形象无法与文字同时出现。
+        # 其余请求（页面/接口）仍走 WSGIContainer + ThreadPoolExecutor(10)。
+        _static_dir = str(pathlib.Path(__file__).parent / "cl_app" / "static")
+        _wsgi_fallback = WSGIContainer(app, executor=ThreadPoolExecutor(10))
+        _tornado_app = TornadoApplication(
+            [
+                (r"/static/(.*)", StaticFileHandler, {"path": _static_dir}),
+                (r".*", FallbackHandler, {"fallback": _wsgi_fallback}),
+            ]
+        )
+        s = HTTPServer(_tornado_app)
         s.bind(9900, config.WEB_HOST)
 
         s.start(1)

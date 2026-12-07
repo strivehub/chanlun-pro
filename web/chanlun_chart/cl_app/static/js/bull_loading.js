@@ -9,18 +9,38 @@
     ? scriptSrc.replace(/\/js\/bull_loading\.js(?:\?.*)?$/, "/css/bull_loading.css")
     : "/static/css/bull_loading.css") + version;
   var styleId = "cl-bull-loading-style";
-  var prefetchId = "cl-bull-loading-prefetch";
 
-  // 页面加载时即低优先级预取 webm（1.79MB），浏览器空闲时暖好 HTTP 缓存；
-  // 真正展示 loading 时 video 请求直接命中缓存，不再受后端长任务挤占的影响
-  if (!document.getElementById(prefetchId)) {
-    var prefetch = document.createElement("link");
-    prefetch.id = prefetchId;
-    prefetch.rel = "prefetch";
-    prefetch.as = "fetch";
-    prefetch.href = videoUrl;
-    document.head.appendChild(prefetch);
-  }
+  // 页面加载即主动 fetch webm（1.79MB）并转为 blob URL：
+  // 1) fetch 优先级高于 prefetch（prefetch 是空闲时段执行），且不受 <video>
+  //    媒体加载策略（后台标签挂起 / Range 请求）影响；
+  // 2) blob URL 供 <video> 直接解码，与文字同帧出现，不再依赖
+  //    网络请求在 loading 展示期间完成（后端计算占满线程时也不会卡住）。
+  var blobUrl = "";
+  fetch(videoUrl)
+    .then(function (res) {
+      return res.ok ? res.blob() : null;
+    })
+    .then(function (blobData) {
+      if (!blobData) return;
+      blobUrl = URL.createObjectURL(blobData);
+      // 已在展示中的直连 video 若尚未就绪，立即切到 blob 秒开
+      var pending = document.querySelectorAll(
+        "video.cl-bull-loading__video"
+      );
+      for (var i = 0; i < pending.length; i++) {
+        var v = pending[i];
+        if (v.readyState < 2) {
+          v.src = blobUrl;
+          v.load();
+          var playing = v.play();
+          if (playing && typeof playing.catch === "function")
+            playing.catch(function () {});
+        }
+      }
+    })
+    .catch(function () {
+      // fetch 失败时 video 仍用直连 URL 兜底
+    });
 
   function ensureStyle() {
     if (document.getElementById(styleId)) return;
@@ -58,7 +78,7 @@
       '<div class="cl-bull-loading__shadow"></div>' +
       '<div class="cl-bull-loading__dust"><span></span><span></span><span></span><span></span><span></span></div>' +
       '<video class="cl-bull-loading__video" src="' +
-      esc(videoUrl) +
+      esc(blobUrl || videoUrl) +
       '" muted autoplay loop playsinline preload="metadata" aria-hidden="true"></video>' +
       "</div>" +
       '<div class="cl-bull-loading__text">' +
