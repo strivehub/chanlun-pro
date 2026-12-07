@@ -7,10 +7,14 @@
 - 盘中增量预热（Phase 3，默认关闭）：每 5 分钟扫描 watchlist 高频周期（5m/30m），
   有新K线时走增量路径预热缓存，让盘中查询尽量命中零计算路径。
   开关存于 CalcStore meta 表（key=poll_warmup，管理页可切换）。
+- 启动预热（服务启动后执行一次）：对 watchlist + 自选股票按常用周期预热缓存，
+  让用户打开页面即命中暖路径（免首次 3~4 分钟全量计算等待）。
+  独立守护线程执行（分钟级任务，不能走 scheduler 的 TornadoExecutor 卡 ioloop）。
 """
 
 import datetime
 import hashlib
+import threading
 import time
 
 from chanlun import fun, kline_cache
@@ -21,9 +25,16 @@ from chanlun.cl_utils import query_cl_chart_config
 from chanlun.exchange import get_exchange
 from chanlun.file_db import fdb
 from chanlun.tools.klines_tool import klines_to_heikin_ashi_klines
+from chanlun.zixuan import ZX_GROUP_ALL, ZiXuan
 
 # 盘中预热只处理高频周期（日线由 17:01 锚点覆盖）
 POLL_WARMUP_FREQS = ("5m", "15m", "30m", "60m")
+
+# 启动预热：预热的市场范围与自选股票的预热周期
+STARTUP_WARMUP_MARKETS = ("a",)
+STARTUP_WARMUP_FREQS = ("d", "30m")
+# 服务就绪后延迟（秒）：避开启动期的资源竞争
+STARTUP_WARMUP_DELAY_SECONDS = 30
 
 
 def _config_hash(cl_config: dict) -> str:
@@ -63,6 +74,85 @@ class CalcTasks:
             max_instances=1,
             coalesce=True,
         )
+        # 启动预热：独立守护线程（分钟级计算任务，不能走 TornadoExecutor 卡 ioloop）
+        threading.Thread(
+            target=self._startup_warmup_thread,
+            daemon=True,
+            name="clcalc-startup-warmup",
+        ).start()
+
+    def _startup_warmup_thread(self):
+        """启动预热线程：延迟后对 watchlist + 自选股票做一次缓存预热"""
+        time.sleep(STARTUP_WARMUP_DELAY_SECONDS)
+        try:
+            self.startup_warmup_job()
+        except Exception as e:  # noqa: BLE001
+            self.log.error(f"缠论计算启动预热异常：{e}")
+
+    def startup_warmup_job(self):
+        """
+        启动预热：watchlist 启用条目（含各自 frequencys）+ 各市场自选股票
+        （STARTUP_WARMUP_FREQS 周期）逐条预热。已新鲜的幂等跳过；过期走增量，
+        缓存缺失则后台全量补齐，用户查询即可命中暖路径。
+        """
+        if self.calc_store is None:
+            return
+        # 汇总预热目标：market/code/freq 去重
+        targets: dict[tuple, dict] = {}
+        for w in self.calc_store.watchlist_enabled():
+            for freq in w["frequencys"]:
+                targets[(w["market"], w["code"], freq)] = {
+                    "cl_config": w["cl_config"] or None,
+                }
+        for mk in STARTUP_WARMUP_MARKETS:
+            try:
+                zx = ZiXuan(mk)
+                # "全部"虚拟分组按代码去重聚合所有自选，一次取全
+                for s in zx.zx_stocks(ZX_GROUP_ALL):
+                    for freq in STARTUP_WARMUP_FREQS:
+                        targets.setdefault((mk, s["code"], freq), {"cl_config": None})
+            except Exception as e:  # noqa: BLE001
+                self.log.error(f"缠论计算启动预热获取自选失败 {mk}：{e}")
+        if len(targets) == 0:
+            self.log.info("缠论计算启动预热：无预热目标（watchlist/自选均为空），跳过")
+            return
+        s_time = time.time()
+        ok_nums = skip_nums = fail_nums = 0
+        self.log.info(f"缠论计算启动预热开始：共 {len(targets)} 个目标")
+        for (market, code, freq), t in targets.items():
+            try:
+                cl_config = t["cl_config"] or query_cl_chart_config(market, code)
+                config_hash = _config_hash(cl_config)
+                klines = self._fetch_klines(market, code, freq, cl_config)
+                if klines is None:
+                    skip_nums += 1
+                    continue
+                if (
+                    self.calc_store.get_fresh(market, code, freq, config_hash, klines)
+                    is not None
+                ):
+                    skip_nums += 1  # 已新鲜 → 幂等跳过
+                    continue
+                # 增量优先（快路径），缓存缺失自动全量兜底（进程池执行）
+                self.calc_store.update_and_get(
+                    market, code, freq, cl_config, klines, config_hash
+                )
+                self.calc_store.audit(
+                    market, code, freq, config_hash,
+                    "startup_warmup", "PASS", None, "adopt_incr",
+                )
+                ok_nums += 1
+            except Exception as e:  # noqa: BLE001
+                fail_nums += 1
+                self.log.error(f"缠论计算启动预热失败 {market} {code} {freq}：{e}")
+        msg = (
+            f"缠论计算启动预热完成：预热 {ok_nums}，跳过 {skip_nums}，"
+            f"失败 {fail_nums}，耗时 {time.time() - s_time:.1f}s"
+        )
+        if fail_nums > 0:
+            self.log.error(msg)
+        else:
+            self.log.info(msg)
 
     def _fetch_klines(self, market: str, code: str, frequency: str, cl_config: dict):
         """拉取K线并做与查询路径同口径的转换，空数据返回 None"""

@@ -20,6 +20,7 @@ import os
 import pickle
 import sqlite3
 import threading
+from concurrent.futures import BrokenExecutor, ProcessPoolExecutor
 from decimal import Decimal
 from pathlib import Path
 
@@ -222,10 +223,83 @@ def struct_fingerprint(
 PREFIX_GUARD_TAIL_BIS = 3
 PREFIX_GUARD_TAIL_XDS = 2
 PREFIX_GUARD_TAIL_ZSS = 1
-# D2 影子对账：上线初期 100% 覆盖（稳定后可调低抽样）
+# D2 影子对账：默认开启；抽样对账——每 N 次增量采纳执行 1 次影子全量对账
+# （D1 前缀守卫仍然每次执行，抽样只影响 D2 的全量复核频率）
 SHADOW_AUDIT_ENABLE = True
+SHADOW_AUDIT_SAMPLE_EVERY = 3
 # D4 失真降级阈值：连续 N 次失真 → 该条目永久降级为全量
 DEGRADE_THRESHOLD = 3
+
+# ---------------------------------------------------------------------- #
+# 全量计算进程池（绕开 GIL：多个全量计算可在多核上真正并行）
+# ---------------------------------------------------------------------- #
+
+# 进程池开关/容量：False 或初始化失败时自动回退进程内计算（行为不变，仅失去并行）
+# 4 worker：预热/影子对账常驻占 1~2 个，剩余给前台双窗口冷计算并行
+FULL_CALC_PROCESS_POOL_ENABLE = True
+FULL_CALC_POOL_WORKERS = max(1, min(4, os.cpu_count() or 1))
+
+_calc_pool: ProcessPoolExecutor | None = None
+_calc_pool_guard = threading.Lock()
+# 池初始化/提交出现致命错误后置 True，永久回退进程内计算（避免反复失败重试拖慢请求）
+_calc_pool_broken = False
+
+
+def _full_calc_worker(code: str, frequency: str, cl_config: dict, klines: pd.DataFrame):
+    """
+    子进程全量计算 worker（ProcessPoolExecutor 通用 pickle 协议进出）。
+    必须保持模块级 + 无副作用：Windows spawn 模式下子进程会 re-import 本模块。
+    """
+    cd_worker = cl.CL(code, frequency, cl_config)
+    cd_worker.process_klines(klines)
+    return cd_worker
+
+
+def _get_calc_pool() -> ProcessPoolExecutor | None:
+    """懒加载进程池单例；不可用返回 None（调用方回退进程内计算）"""
+    global _calc_pool, _calc_pool_broken
+    if not FULL_CALC_PROCESS_POOL_ENABLE or _calc_pool_broken:
+        return None
+    if _calc_pool is None:
+        with _calc_pool_guard:
+            if _calc_pool is None:
+                try:
+                    _calc_pool = ProcessPoolExecutor(
+                        max_workers=FULL_CALC_POOL_WORKERS,
+                    )
+                except Exception as e:  # noqa: BLE001
+                    _calc_pool_broken = True
+                    print(f"CalcCache 进程池初始化失败，回退进程内计算 - {e}")
+                    return None
+    return _calc_pool
+
+
+def run_full_calc(code: str, frequency: str, cl_config: dict, klines: pd.DataFrame):
+    """
+    全量计算统一入口：优先提交进程池（绕开 GIL，多请求/影子对账可并行），
+    池不可用或提交/执行异常时回退进程内计算——结果完全一致，仅失去并行。
+    """
+    pool = _get_calc_pool()
+    if pool is not None:
+        try:
+            return pool.submit(_full_calc_worker, code, frequency, cl_config, klines).result()
+        except BrokenExecutor as e:  # noqa: BLE001
+            # 进程池致命损坏（子进程崩溃等）→ 永久降级为进程内计算
+            global _calc_pool_broken
+            _calc_pool_broken = True
+            if CalcStore._logger() is not None:
+                CalcStore._logger().error(
+                    f"CalcCache 进程池损坏，回退进程内计算 {code} {frequency} - {e}"
+                )
+        except Exception as e:  # noqa: BLE001
+            # 派发/执行异常（序列化失败等）→ 本次回退进程内，池保留供后续尝试
+            if CalcStore._logger() is not None:
+                CalcStore._logger().warning(
+                    f"CalcCache 进程池计算异常，本次回退进程内 {code} {frequency} - {e}"
+                )
+    cd = cl.CL(code, frequency, cl_config)
+    cd.process_klines(klines)
+    return cd
 
 
 class CalcStore:
@@ -240,6 +314,8 @@ class CalcStore:
         # D2 影子对账在跑的 key 集合（同一 key 不重入）
         self._shadow_running: set[str] = set()
         self._shadow_guard = threading.Lock()
+        # D2 抽样对账计数（每 SHADOW_AUDIT_SAMPLE_EVERY 次增量采纳执行 1 次对账）
+        self._shadow_sample_count = 0
         self._init_db()
 
     # ------------------------------------------------------------------ #
@@ -437,8 +513,7 @@ class CalcStore:
         全量计算并写库（慢路径，与现有 process_klines 行为完全一致 → 永不失真）。
         调用方需已持有 per-key 锁（或接受并发重复计算，结果幂等）。
         """
-        cd = cl.CL(code, frequency, cl_config)
-        cd.process_klines(klines)
+        cd = run_full_calc(code, frequency, cl_config, klines)
         self.save(market, code, frequency, config_hash, cd, klines, calc_mode="full")
         self.audit(
             market, code, frequency, config_hash,
@@ -511,6 +586,13 @@ class CalcStore:
         )
         return cd
 
+    def _shadow_should_sample(self) -> bool:
+        """D2 抽样判定：每 SHADOW_AUDIT_SAMPLE_EVERY 次调用放行一次（需持有 _shadow_guard）"""
+        self._shadow_sample_count += 1
+        if SHADOW_AUDIT_SAMPLE_EVERY > 1:
+            return self._shadow_sample_count % SHADOW_AUDIT_SAMPLE_EVERY == 0
+        return True
+
     def _schedule_shadow(
         self,
         market: str,
@@ -533,12 +615,15 @@ class CalcStore:
         with self._shadow_guard:
             if key in self._shadow_running:
                 return
+            # 抽样对账：每 N 次增量采纳执行 1 次（D1 前缀守卫每次都有，此处仅降 D2 复核频率）
+            if not self._shadow_should_sample():
+                return
             self._shadow_running.add(key)
 
         def _run():
             try:
-                cd_full = cl.CL(code, frequency, cl_config)
-                cd_full.process_klines(klines)
+                # 路由进程池：全量复核在子进程执行，不与前台计算抢 GIL
+                cd_full = run_full_calc(code, frequency, cl_config, klines)
                 full_fp = struct_fingerprint(cd_full)
                 # 只在该条目未被后续更新覆盖时比对/覆盖（避免竞态错判）
                 with self.lock(market, code, frequency, config_hash):
