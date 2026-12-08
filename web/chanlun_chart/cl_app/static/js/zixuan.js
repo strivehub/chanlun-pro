@@ -726,7 +726,41 @@ var ZiXuan = (function () {
                       .find(".zx-memo-editor")
                       .val()
                       .trim();
-                    $.ajax({
+                    // 保存中状态：整页置灰转圈，成功才关闭；10s 超时恢复可重试
+                    var $btns = layero.find(
+                      ".zx-memo-save,.zx-memo-cancel,.zx-memo-ai,.zx-memo-tpl,.zx-memo-ai-history-btn"
+                    );
+                    $btns
+                      .addClass("layui-btn-disabled")
+                      .attr("disabled", true);
+                    var $mask = $(
+                      '<div style="position:absolute;inset:0;background:rgba(255,255,255,0.65);' +
+                        'display:flex;align-items:center;justify-content:center;flex-direction:column;' +
+                        'z-index:99;text-align:center;">' +
+                        '<i class="layui-icon layui-icon-loading layui-anim layui-anim-rotate layui-anim-loop" ' +
+                        'style="font-size:34px;color:#1E9FFF;"></i>' +
+                        '<div style="margin-top:8px;color:#1E9FFF;">保存中...</div></div>'
+                    );
+                    layero.css("position", "relative").append($mask);
+                    var done = false;
+                    var timer = null;
+                    // 结束保存中状态（失败/超时），恢复编辑器可再次保存
+                    var restore = function (msg, isTimeout) {
+                      if (done) return;
+                      done = true;
+                      if (timer) clearTimeout(timer);
+                      $mask.remove();
+                      $btns
+                        .removeClass("layui-btn-disabled")
+                        .removeAttr("disabled");
+                      layer.msg(
+                        msg ||
+                          (isTimeout
+                            ? "保存超时（10s），请重试"
+                            : "保存失败，请重试")
+                      );
+                    };
+                    var xhr = $.ajax({
                       type: "POST",
                       url: "/set_stock_zixuan",
                       data: {
@@ -739,20 +773,39 @@ var ZiXuan = (function () {
                         direction: "",
                       },
                       dataType: "json",
+                      timeout: 10000, // 10s 上限：失败/超时回到待保存页面
                       success: function (res) {
+                        if (done) return; // 已按超时提示失败，忽略迟到响应
                         if (res["ok"]) {
+                          done = true;
+                          if (timer) clearTimeout(timer);
                           layer.closeAll("page");
                           layer.msg(value ? "备注已保存" : "备注已清空");
                           ZiXuan.render_zixuan_stocks();
                           ZiXuan.stocks_update_rate();
                         } else {
-                          layer.msg("保存失败");
+                          restore("保存失败，请重试");
                         }
                       },
-                      error: function () {
-                        layer.msg("保存失败");
+                      error: function (jqXhr, textStatus) {
+                        if (textStatus === "timeout") {
+                          restore(null, true);
+                        } else {
+                          restore("保存失败，请重试");
+                        }
                       },
                     });
+                    // 双保险：jQuery timeout 生效前页面已提示超时并释放
+                    timer = setTimeout(function () {
+                      if (!done) {
+                        try {
+                          xhr.abort();
+                        } catch (e) {
+                          /* noop */
+                        }
+                        restore(null, true);
+                      }
+                    }, 10000);
                   });
                 },
               });

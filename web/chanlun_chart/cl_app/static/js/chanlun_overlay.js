@@ -441,6 +441,135 @@ class ChanlunOverlay {
     el.addEventListener("pointercancel", endDrag);
   }
 
+  // 将当前 DOM 标注层烘焙进截图 canvas（快照拦截时调用）。
+  // TV takeClientSnapshot 的 canvas 尺寸=iframe 视口×dpr，DOM 标注坐标为
+  // iframe 视口 CSS 坐标，故 ctx.scale 后按 CSS 坐标直接绘制即可。
+  bakeTo(canvas) {
+    if (!this._root || !this._doc || !canvas || this.items.length === 0) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const rootRect = this._root.getBoundingClientRect(); // 相对 iframe 视口
+    const docEl = this._doc.documentElement;
+    const sx = canvas.width / (docEl.clientWidth || 1);
+    const sy = canvas.height / (docEl.clientHeight || 1);
+    ctx.save();
+    ctx.scale(sx, sy);
+    this.items.forEach((it) => {
+      if (!it.el || it.el.style.display === "none") return;
+      const x = rootRect.left + (parseFloat(it.el.style.left) || 0);
+      const y = rootRect.top + (parseFloat(it.el.style.top) || 0);
+      if (it.kind === "mmd") {
+        this._bakeMmd(ctx, it, x, y);
+      } else {
+        this._bakeBc(ctx, it, x, y, rootRect);
+      }
+    });
+    ctx.restore();
+  }
+
+  _bakeBc(ctx, it, x, y, rootRect) {
+    const w = it.w || it.el.offsetWidth;
+    const h = it.h || it.el.offsetHeight;
+    // 连接线（拖动态可见；SVG 坐标相对 root 原点）
+    if (it.line && it.line.style.display !== "none") {
+      ctx.strokeStyle = it.line.getAttribute("stroke") || "#999";
+      ctx.lineWidth = parseFloat(it.line.getAttribute("stroke-width")) || 1.5;
+      ctx.beginPath();
+      ctx.moveTo(
+        rootRect.left + (+it.line.getAttribute("x1") || 0),
+        rootRect.top + (+it.line.getAttribute("y1") || 0)
+      );
+      ctx.lineTo(
+        rootRect.left + (+it.line.getAttribute("x2") || 0),
+        rootRect.top + (+it.line.getAttribute("y2") || 0)
+      );
+      ctx.stroke();
+    }
+    // 尖角/锚点方块（polygon）
+    if (it.tip && it.tip.style.display !== "none") {
+      const pts = (it.tip.getAttribute("points") || "")
+        .trim()
+        .split(/\s+/)
+        .map((p) => p.split(",").map(Number))
+        .filter((p) => p.length === 2 && !isNaN(p[0]) && !isNaN(p[1]));
+      if (pts.length >= 3) {
+        ctx.fillStyle = it.tip.getAttribute("fill") || "#999";
+        ctx.beginPath();
+        pts.forEach((p, i) => {
+          const px = rootRect.left + p[0];
+          const py = rootRect.top + p[1];
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    // 胶囊圆角矩形（背景+边框）
+    const cs = this._doc.defaultView.getComputedStyle(it.el);
+    const r = h / 2;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+    ctx.fillStyle = it.el.style.background || "rgba(153,153,153,0.68)";
+    ctx.fill();
+    ctx.strokeStyle = cs.borderTopColor || "rgba(153,153,153,0.9)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    this._bakeText(ctx, it.el, x + w / 2, y + h / 2);
+  }
+
+  _bakeMmd(ctx, it, x, y) {
+    const w = it.w || it.el.offsetWidth || 46;
+    const h = it.h || it.el.offsetHeight || 22;
+    const cs = this._doc.defaultView.getComputedStyle(it.el);
+    const borderColor = cs.borderTopColor || "#FF3B30";
+    // 方向小尖（CSS border 三角：买点上尖、卖点下尖）
+    const cx = x + w / 2;
+    ctx.beginPath();
+    if (it.isBuy) {
+      ctx.moveTo(cx, y - 6);
+      ctx.lineTo(cx - 5, y);
+      ctx.lineTo(cx + 5, y);
+    } else {
+      ctx.moveTo(cx, y + h + 6);
+      ctx.lineTo(cx - 5, y + h);
+      ctx.lineTo(cx + 5, y + h);
+    }
+    ctx.closePath();
+    ctx.fillStyle = borderColor;
+    ctx.fill();
+    // 圆角方框（背景+边框）
+    const r = 6;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+    ctx.fillStyle = it.el.style.background || "rgba(255,59,48,0.16)";
+    ctx.fill();
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    // 文字 + 问号（两个 span 合并）
+    this._bakeText(ctx, it.el, x + w / 2, y + h / 2);
+  }
+
+  _bakeText(ctx, el, cx, cy) {
+    const cs = this._doc.defaultView.getComputedStyle(el);
+    ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    ctx.fillStyle = cs.color;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(el.textContent, cx, cy);
+  }
+
   _hexToRgba(hex, alpha) {
     let h = (hex || "#999999").replace("#", "");
     if (h.length === 3) {

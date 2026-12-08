@@ -399,6 +399,21 @@ function selfCheck() {
   var colorKeys = Object.keys(C);
   var legendColorKeys = [];
 
+  // 颜色归一化：hex/rgb 均转 "rgb(r,g,b)" 再比较
+  // （浏览器会把 style 序列化为 rgb() 格式，直接 indexOf hex 会全员误报）
+  function normColor(s) {
+    s = (s || "").trim().toLowerCase();
+    var m3 = s.match(/^#([0-9a-f]{3})$/);
+    if (m3) {
+      s = "#" + m3[1].split("").map(function (c) { return c + c; }).join("");
+    }
+    if (s.charAt(0) === "#") {
+      var n = parseInt(s.slice(1), 16);
+      return "rgb(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + ")";
+    }
+    return s.replace(/\s+/g, "");
+  }
+
   LEGEND_ITEMS.forEach(function (item) {
     if (item.colorKey) {
       legendColorKeys.push(item.colorKey);
@@ -436,9 +451,8 @@ function selfCheck() {
     if (!box) return;
     var el = box.firstChild;
     var actual = el.style.background || el.style.color || el.style.borderTopColor || "";
-    actual = actual.replace(/\s+/g, "").toLowerCase();
-    var expected = C[item.colorKey].toLowerCase();
-    if (actual.indexOf(expected) < 0) {
+    var expected = C[item.colorKey];
+    if (normColor(actual) !== normColor(expected)) {
       problems.push("图例【" + item.name + "】实际渲染颜色 " + actual + " 与配置 " + expected + " 不一致");
     }
   });

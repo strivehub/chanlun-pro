@@ -81,6 +81,7 @@ def get_logger(filename=None, level=logging.INFO) -> logging.Logger:
         if isinstance(_h, DailyDirFileHandler):
             file_exists = True
     if stream_exists is False:
+        stream_handler.setFormatter(fmt)
         logger.addHandler(stream_handler)
 
     if filename and file_exists is False:

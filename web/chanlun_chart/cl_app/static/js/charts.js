@@ -379,32 +379,23 @@ class ChartManager {
       // 24节气开关：仅日线生效；开启后节气以椭圆气泡标注在K线上方
       // （同K线有背驰气泡时节气文字并入同一气泡；停牌/休市标注到下一交易日K线）
       var buttonJieqi = global_widget.createButton();
-      var syncJieqiBtn = function () {
-        var enabled =
-          Utils.get_local_data(Charts.JIEQI_ENABLED_KEY) === "1";
-        buttonJieqi.textContent = enabled ? "24节气 ✓" : "24节气";
-        buttonJieqi.style.opacity = enabled ? "1" : "";
-      };
+      manager._jieqiBtn = buttonJieqi;
       buttonJieqi.addEventListener("click", function () {
+        if (manager._jieqiDisabled) return; // 非日线禁用
         var enabled =
           Utils.get_local_data(Charts.JIEQI_ENABLED_KEY) === "1";
         Utils.set_local_data(
           Charts.JIEQI_ENABLED_KEY,
           enabled ? "0" : "1"
         );
-        syncJieqiBtn();
+        manager._syncToggleButtons();
         manager.clear_draw_chanlun();
         manager.debouncedDrawChanlun();
       });
-      syncJieqiBtn();
       // 乾卦六爻开关（默认关闭）：笔/线段两级六爻阶段切换点以气泡标注K线上方；
       // 同K线有背驰/节气气泡 → 六爻文字并入同一气泡；不限周期
       var buttonQian = global_widget.createButton();
-      var syncQianBtn = function () {
-        var enabled = Utils.get_local_data(Charts.QIAN_ENABLED_KEY) === "1";
-        buttonQian.textContent = enabled ? "六爻 ✓" : "六爻";
-        buttonQian.style.opacity = enabled ? "1" : "";
-      };
+      manager._qianBtn = buttonQian;
       buttonQian.addEventListener("click", function () {
         var enabled =
           Utils.get_local_data(Charts.QIAN_ENABLED_KEY) === "1";
@@ -412,11 +403,11 @@ class ChartManager {
           Charts.QIAN_ENABLED_KEY,
           enabled ? "0" : "1"
         );
-        syncQianBtn();
+        manager._syncToggleButtons();
         manager.clear_draw_chanlun();
         manager.debouncedDrawChanlun();
       });
-      syncQianBtn();
+      manager._syncToggleButtons();
       var buttonLoadAiPredict = global_widget.createButton();
       buttonLoadAiPredict.textContent = "显示AI预测";
       buttonLoadAiPredict.addEventListener("click", function () {
@@ -471,9 +462,18 @@ class ChartManager {
         .subscribe(null, () => this.handleVisibleRangeChange());
 
       // 十字光标移动：买卖点信号悬浮提示（发现日/确认日）
-      this.chart.subscribeCrosshairMove((param) =>
-        this.handleCrosshairMove(param)
-      );
+      // 该 TV 版本 activeChart 无此 API（实测 undefined），需保护避免
+      // TypeError 中断 chartReady 回调，导致后续快照拦截/按钮同步不执行
+      if (typeof this.chart.subscribeCrosshairMove === "function") {
+        this.chart.subscribeCrosshairMove((param) =>
+          this.handleCrosshairMove(param)
+        );
+      }
+
+      // 拦截 TV"生成快照"按钮：截图包含 DOM 标注层（背驰/节气/六爻/合率）
+      this._setupSnapshotIntercept();
+      // widget 就绪后校正开关按钮初始状态（headerReady 时 symbolInterval 可能未就绪）
+      this._syncToggleButtons();
     });
   }
 
@@ -607,6 +607,8 @@ class ChartManager {
       window.AIPrediction.clear(this);
     }
 
+    this._syncToggleButtons();
+
     if (typeof ZiXuan.render_zixuan_opts === "function") {
       ZiXuan.render_zixuan_opts();
     }
@@ -623,6 +625,8 @@ class ChartManager {
 
     Utils.set_local_data(`${market}_interval_${this.id}`, interval);
     console.log(`${this.id} 周期变化: ${interval}`);
+
+    this._syncToggleButtons();
 
     if (window.AIPrediction) {
       window.AIPrediction.clear(this);
@@ -984,6 +988,229 @@ class ChartManager {
     if (this.clOverlay) {
       this.clOverlay.render(overlayBcs, overlayMmds);
     }
+
+    // 合率徽标：日/周/月线在 TV 内置图例行内追加显示（分钟/指数自身无数据则移除）
+    this._updateHeliBadge(barsResult);
+  }
+
+  // ===================== 开关按钮状态同步 =====================
+  // √ 严格跟随"图上实际正在显示"：
+  // - 24节气：开关开启且当前为日线 → "24节气 ✓"；非日线 → 按钮灰色禁用（不可点击、无√）
+  // - 六爻：不限周期，开启即 "六爻 ✓"
+  // 点击、周期/标的切换后均会调用，保证按钮与图面一致
+  _syncToggleButtons() {
+    try {
+      const si = this.widget && this.widget.symbolInterval();
+      const isDaily = !!si && si.interval === "1D";
+      const jieqiOn =
+        Utils.get_local_data(Charts.JIEQI_ENABLED_KEY) === "1";
+      const qianOn = Utils.get_local_data(Charts.QIAN_ENABLED_KEY) === "1";
+      this._jieqiDisabled = !isDaily;
+      if (this._jieqiBtn) {
+        this._jieqiBtn.textContent =
+          jieqiOn && isDaily ? "24节气 ✓" : "24节气";
+        this._jieqiBtn.style.opacity = isDaily ? "" : "0.4";
+        this._jieqiBtn.style.cursor = isDaily ? "" : "not-allowed";
+        this._jieqiBtn.title = isDaily
+          ? ""
+          : "24节气标注仅支持日线，请切换到日线周期";
+      }
+      if (this._qianBtn) {
+        this._qianBtn.textContent = qianOn ? "六爻 ✓" : "六爻";
+      }
+    } catch (e) {
+      console.warn("开关按钮状态同步失败：", e);
+    }
+  }
+
+  // ===================== 图表快照（含 DOM 标注层） =====================
+  // TV"生成快照"按钮只截 canvas，不含背驰/节气/六爻等 DOM 覆盖层标注；
+  // 拦截该按钮改为自研流程：takeClientScreenshot 拿到 canvas 后，
+  // 把 ChanlunOverlay 标注与合率徽标烘焙上去，再下载保存
+  _setupSnapshotIntercept() {
+    const host = document.getElementById("tv_chart_container_" + this.id);
+    const iframe = host ? host.querySelector("iframe") : null;
+    const doc = iframe && iframe.contentDocument;
+    if (!doc) return;
+    const self = this;
+    const bindBtns = () => {
+      if (!doc.body) return;
+      const btns = doc.querySelectorAll(
+        'button[aria-label="生成快照"]'
+      );
+      btns.forEach((btn) => {
+        if (btn.__clSnapshotBound) return;
+        btn.__clSnapshotBound = true;
+        btn.addEventListener(
+          "click",
+          (ev) => {
+            ev.stopImmediatePropagation();
+            ev.preventDefault();
+            self._captureSnapshot();
+          },
+          true
+        );
+      });
+    };
+    bindBtns();
+    // TV 工具栏按钮可能重建（切主题/布局），轮询补绑（开销极小）
+    this._snapshotBindTimer = setInterval(bindBtns, 2000);
+  }
+
+  async _captureSnapshot() {
+    try {
+      const canvas = await this.widget.takeClientScreenshot();
+      if (!canvas) {
+        layer.msg("截图失败：未获取到图表画布");
+        return;
+      }
+      // 烘焙 DOM 覆盖层标注（背驰/节气/六爻气泡、连线、尖角、问号方框）
+      if (this.clOverlay && typeof this.clOverlay.bakeTo === "function") {
+        this.clOverlay.bakeTo(canvas);
+      }
+      // 烘焙合率徽标（日/周/月在显示时）
+      this._bakeHeliBadgeTo(canvas);
+      // 触发下载保存
+      const a = document.createElement("a");
+      const si = this.widget.symbolInterval();
+      const name =
+        "chart_" +
+        (si ? si.symbol.replace(/[:\/]/g, "_") + "_" + si.interval : "snapshot") +
+        ".png";
+      a.href = canvas.toDataURL("image/png");
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      layer.msg("快照已保存（含背驰/节气/六爻标注）");
+    } catch (e) {
+      console.warn("快照生成失败：", e);
+      layer.msg("快照生成失败：" + (e && e.message ? e.message : e));
+    }
+  }
+
+  // 合率徽标烘焙到快照 canvas（与屏幕位置一致的纯文字绘制）
+  _bakeHeliBadgeTo(canvas) {
+    try {
+      const host = document.getElementById("tv_chart_container_" + this.id);
+      const iframe = host ? host.querySelector("iframe") : null;
+      const doc = iframe && iframe.contentDocument;
+      if (!doc) return;
+      const el = doc.getElementById("cl-heli-badge");
+      if (!el || el.style.display === "none") return;
+      const r = el.getBoundingClientRect();
+      if (!r.width) return;
+      const ctx = canvas.getContext("2d");
+      const sx = canvas.width / doc.documentElement.clientWidth;
+      const sy = canvas.height / doc.documentElement.clientHeight;
+      ctx.save();
+      ctx.scale(sx, sy);
+      // label / value / meta 三段文字，按各自颜色与字号绘制
+      const parts = [
+        [el.querySelector(".cl-heli-label"), "left"],
+        [el.querySelector(".cl-heli-value"), "left"],
+        [el.querySelector(".cl-heli-meta"), "left"],
+      ];
+      let x = r.left;
+      parts.forEach(([node]) => {
+        if (!node) return;
+        const style = iframe.contentWindow.getComputedStyle(node);
+        ctx.font =
+          style.fontStyle +
+          " " +
+          style.fontWeight +
+          " " +
+          style.fontSize +
+          " " +
+          style.fontFamily;
+        ctx.fillStyle = style.color;
+        ctx.textBaseline = "middle";
+        ctx.fillText(node.textContent, x, r.top + r.height / 2 + 1);
+        x += node.getBoundingClientRect().width + 5;
+      });
+      ctx.restore();
+    } catch (e) {
+      console.warn("合率徽标烘焙失败：", e);
+    }
+  }
+
+  // ===================== 合率徽标（趋势一致性，纯提示层） =====================
+  // 后端在 日/周/月 线的 /tv/history 返回 heli 字段（标的 vs 基准指数同涨同跌比例）；
+  // 徽标绝对定位在 TV 图例行（"开= 高= …"）右侧同一行（图例是 flex 布局，
+  // 直接 append 会被 wrappable 挤换行，故按 legend 矩形定位）：
+  // 高度一致 >80% 或高度相反 <20% 红色，其余绿色
+  _updateHeliBadge(barsResult) {
+    try {
+      const heli = barsResult && barsResult.heli;
+      const host = document.getElementById("tv_chart_container_" + this.id);
+      const iframe = host ? host.querySelector("iframe") : null;
+      const doc = iframe && iframe.contentDocument;
+      if (!doc) return;
+      let el = doc.getElementById("cl-heli-badge");
+      if (!heli) {
+        if (el) el.remove();
+        return;
+      }
+      const legend =
+        doc.querySelector(".chart-gui-wrapper__legend") ||
+        doc.querySelector('[class*="chart-gui-wrapper__legend"]');
+      if (!legend) {
+        if (el) el.remove();
+        return;
+      }
+      if (!el) {
+        el = doc.createElement("div");
+        el.id = "cl-heli-badge";
+        this._injectHeliStyle(doc);
+        doc.body.appendChild(el);
+      } else if (!el.isConnected) {
+        doc.body.appendChild(el);
+      }
+      const rate = heli.rate || 0;
+      const isAlert = rate > 0.8 || rate < 0.2; // 高度一致 / 高度相反
+      const isDark = Utils.get_local_data("theme") === "dark";
+      const alertColor = isDark ? "#ff5b5b" : "#e02f2f";
+      const normalColor = isDark ? "#3ddc97" : "#1a9e56";
+      el.innerHTML =
+        '<span class="cl-heli-label">合率</span>' +
+        '<span class="cl-heli-value" style="color:' +
+        (isAlert ? alertColor : normalColor) +
+        '">' +
+        (rate * 100).toFixed(1) +
+        "%</span>" +
+        '<span class="cl-heli-meta">vs ' +
+        heli.benchmark_name +
+        "（" +
+        heli.num +
+        "根/" +
+        heli.years +
+        "年）</span>";
+      // 对齐图例行：图例固定在图表左上，跟随 legend 矩形定位到其右侧同行；
+      // 视口过窄放不下时贴右缘显示（避免溢出被裁剪）
+      const legendRect = legend.getBoundingClientRect();
+      const badgeWidth = el.offsetWidth || 190;
+      const desiredLeft = legendRect.right + 16;
+      const maxLeft = doc.documentElement.clientWidth - badgeWidth - 8;
+      el.style.left = Math.max(0, Math.min(desiredLeft, maxLeft)) + "px";
+      el.style.top = legendRect.top + "px";
+    } catch (e) {
+      console.warn("合率徽标更新失败：", e);
+    }
+  }
+
+  // 徽标样式注入 TV iframe 文档（仅一次），跟随图例字体
+  _injectHeliStyle(doc) {
+    if (doc.getElementById("cl-heli-style")) return;
+    const style = doc.createElement("style");
+    style.id = "cl-heli-style";
+    style.textContent =
+      "#cl-heli-badge{position:fixed;display:flex;align-items:center;gap:5px;" +
+      "white-space:nowrap;z-index:1000;pointer-events:none;" +
+      'font-family:inherit;}' +
+      "#cl-heli-badge .cl-heli-label{font-size:13px;}" +
+      "#cl-heli-badge .cl-heli-value{font-size:14px;font-weight:600;}" +
+      "#cl-heli-badge .cl-heli-meta{font-size:11px;opacity:.6;}";
+    if (doc.head) doc.head.appendChild(style);
   }
 
   // ===================== 乾卦六爻阶段标注（不限周期） =====================

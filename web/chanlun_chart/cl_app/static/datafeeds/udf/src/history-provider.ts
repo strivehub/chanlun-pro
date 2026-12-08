@@ -43,6 +43,7 @@ interface HistoryFullDataResponse extends UdfOkResponse {
   bcs: TextPoint[];
   mmds: TextPoint[];
   qian_stages?: QianStage[]; // 乾卦六爻阶段标注（纯提示层，可选）
+  heli?: HelInfo | null; // 合率：标的与基准指数的趋势一致性（仅日/周/月线返回）
   price: number; // 最新价格
   update: boolean;
   chart_color?: Map<string, string>;
@@ -89,6 +90,15 @@ interface QianStage extends TextPoint {
   level?: string; // bi=笔级 / xd=线段级
 }
 
+// 合率（趋势一致性）：与基准指数同涨同跌的比例
+interface HelInfo {
+  rate: number; // 一致率 0~1
+  num: number; // 可比根数
+  years: number; // 回看年数
+  benchmark: string; // 基准代码，如 SH.000001
+  benchmark_name: string; // 基准名称，如 上证指数
+}
+
 export interface GetBarsResult {
   bars: Bar[];
   meta: HistoryMetadata;
@@ -102,6 +112,7 @@ export interface GetBarsResult {
   bcs: TextPoint[];
   mmds: TextPoint[];
   qian_stages?: QianStage[];
+  heli?: HelInfo | null;
   price: number; // 最新价格
   chart_color?: Map<string, string>;
 }
@@ -339,6 +350,7 @@ export class HistoryProvider {
           bcs: (response as HistoryFullDataResponse).bcs,
           mmds: (response as HistoryFullDataResponse).mmds,
           qian_stages: (response as HistoryFullDataResponse).qian_stages,
+          heli: (response as HistoryFullDataResponse).heli ?? null,
           price: (response as HistoryFullDataResponse).price,
           chart_color: (response as HistoryFullDataResponse).chart_color,
         });
@@ -469,6 +481,8 @@ export class HistoryProvider {
           ((response as HistoryFullDataResponse).qian_stages ||
             []) as TextPoint[]
         ) as QianStage[];
+        obj_res.heli =
+          (response as HistoryFullDataResponse).heli ?? obj_res.heli ?? null;
         obj_res.price = (response as HistoryFullDataResponse).price;
         obj_res.chart_color = (response as HistoryFullDataResponse).chart_color;
         this.bars_result.set(res_key, obj_res);
@@ -488,6 +502,7 @@ export class HistoryProvider {
       bcs: (response as HistoryFullDataResponse).bcs,
       mmds: (response as HistoryFullDataResponse).mmds,
       qian_stages: (response as HistoryFullDataResponse).qian_stages,
+      heli: (response as HistoryFullDataResponse).heli ?? null,
       price: (response as HistoryFullDataResponse).price,
       chart_color: (response as HistoryFullDataResponse).chart_color,
     };

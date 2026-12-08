@@ -33,7 +33,7 @@
       src="{{ url_for('static', filename='charting_library/charting_library.standalone.js') }}?version=1.0.0"></script>
     <script
       type="text/javascript"
-      src="{{ url_for('static', filename='datafeeds/udf/dist/bundle.js') }}?version=1.1.0"></script>
+      src="{{ url_for('static', filename='datafeeds/udf/dist/bundle.js') }}?version=1.2.0"></script>
     {% include 'dark.html' %}
   </head>
 
@@ -290,6 +290,17 @@
                 <div class="layui-text" style="padding: 16px">
                   <h3>Chanlun-Pro</h3>
                   <p>基于缠论的市场行情量化分析工具</p>
+                  <h4>工程特色</h4>
+                  <ul>
+                    <li><b>双窗口 TradingView 图表</b>：缠论全体系计算（分型/笔/线段/中枢/买卖点/背驰），背驰气泡可拖动 DOM 覆盖层，快照截图包含全部标注。</li>
+                    <li><b>周期标注</b>：24 节气 K 线标注（日线）、乾卦六爻阶段标注（笔/线段两级周期状态机）。</li>
+                    <li><b>合率</b>：日/周/月标的与基准指数趋势一致性（沪主板对上证、科创对科创50、创业板对创业板指等自动映射）。</li>
+                    <li><b>自选组</b>：不可删除的"全部"虚拟分组、分组颜色与排序、可勾选数据列（换手率等）、备注编辑器 + 多周期 AI 分析。</li>
+                    <li><b>AI 预测</b>：任务化调用 + 预测校准对账闭环 + prompt 共享管理。</li>
+                    <li><b>回测系统</b>：15 个内置策略 + 风控规则 + 数据自动准备 + 逐日进度展示。</li>
+                    <li><b>选股与市场情绪</b>：MACD 等附加条件过滤、涨停池、情绪脉冲、连板天梯、热榜异动等。</li>
+                    <li><b>K 线缓存层</b>：读时回填 + 进程池全量计算 + 启动预热，双窗口冷并发计算大幅提速。</li>
+                  </ul>
                   <p>
                     <a
                       href="https://github.com/yijixiuxin/chanlun-pro"
@@ -308,14 +319,6 @@
                       target="_blank"
                       >链接</a
                     >
-                  </p>
-                  <p>
-                    项目作者<br />
-                    <img
-                      src="{{ url_for('static', filename='imgs/wx.jpg') }}"
-                      width="200px"
-                      height="260px"
-                      alt="" />
                   </p>
                 </div>
 
@@ -400,11 +403,11 @@
   <script src="{{ url_for('static', filename='js/tv_indicators/chart_idx_rsx.js') }}"></script>
   <script src="{{ url_for('static', filename='js/tradingview/storage_api.js') }}"></script>
   <script src="{{ url_for('static', filename='js/tradingview/save_load_adapter.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/chart_config.js') }}?version=1.0.5"></script>
-  <script src="{{ url_for('static', filename='js/chanlun_overlay.js') }}?version=1.0.5"></script>
-  <script src="{{ url_for('static', filename='js/charts.js') }}?version=1.0.8"></script>
+  <script src="{{ url_for('static', filename='js/chart_config.js') }}?version=1.0.6"></script>
+  <script src="{{ url_for('static', filename='js/chanlun_overlay.js') }}?version=1.0.6"></script>
+  <script src="{{ url_for('static', filename='js/charts.js') }}?version=1.0.11"></script>
   <script src="{{ url_for('static', filename='js/ai_prediction.js') }}?version=1.0.1"></script>
-  <script src="{{ url_for('static', filename='js/zixuan.js') }}?version=1.0.19"></script>
+  <script src="{{ url_for('static', filename='js/zixuan.js') }}?version=1.0.20"></script>
   <script src="{{ url_for('static', filename='js/alert.js') }}"></script>
   <script src="{{ url_for('static', filename='js/ai.js') }}"></script>
   <script src="{{ url_for('static', filename='js/bkgn.js') }}?version=1.0.1"></script>

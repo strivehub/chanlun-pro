@@ -47,6 +47,7 @@ from chanlun.tools.ai_analyse import AIAnalyse
 from chanlun.tools.ai_memo import AIMemoAnalyse
 from chanlun.tools.ai_predict import AITrendPredict
 from chanlun.tools import jieqi as jieqi_tool
+from chanlun.tools import trend_sync
 from chanlun.zixuan import ZiXuan
 
 from .alert_tasks import AlertTasks
@@ -681,6 +682,13 @@ def create_app(test_config=None):
         )
         # __log.info(f'{code} - {frequency} to tv chart data time : {time.time() - s_time}')
 
+        # 合率（趋势一致性）：仅 A 股 日/周/月 计算，分钟周期不返回；
+        # 结果按 (code, frequency) 当日缓存，切换图表不重算
+        if market == "a" and frequency in ("d", "w", "m"):
+            heli_info = trend_sync.heli_for(market, ex, code, frequency)
+        else:
+            heli_info = None
+
         # 根据 from_time 和 to_time 来获取对应的K线数据
         if (
             firstDataRequest == "false"
@@ -739,6 +747,7 @@ def create_app(test_config=None):
             "bcs": _bcs,
             "mmds": _mmds,
             "qian_stages": _qian,
+            "heli": heli_info,
             "price": klines.iloc[-1]["close"] if len(klines) > 0 else 0,
             "update": (
                 False if firstDataRequest == "true" else True
