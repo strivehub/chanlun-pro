@@ -44,11 +44,13 @@ from chanlun.db import db
 from chanlun.exchange import get_exchange
 from chanlun.exchange.stocks_bkgn import StocksBKGN
 from chanlun.tools.ai_analyse import AIAnalyse
+from chanlun.tools.ai_memo import AIMemoAnalyse
 from chanlun.tools.ai_predict import AITrendPredict
 from chanlun.tools import jieqi as jieqi_tool
 from chanlun.zixuan import ZiXuan
 
 from .alert_tasks import AlertTasks
+from .ai_tasks import ai_task_manager
 from .backtest_routes import register_backtest_routes
 from .calc_tasks import CalcTasks
 from .calc_cache_routes import register_clcalc_routes
@@ -261,6 +263,16 @@ def create_app(test_config=None):
 
     # 缠论计算缓存：交易日 17:01 全量锚点任务（开源引擎下启用）
     _calc_tasks = CalcTasks(scheduler)
+
+    # AI 预测校准对账：每小时 + 启动后延迟执行一次
+    from chanlun.tools.ai_verify import start_verify_tasks
+
+    start_verify_tasks(scheduler)
+
+    # 备注AI分析自增强对账（日线基准）：每小时 + 启动后延迟执行一次
+    from chanlun.tools.ai_memo import start_memo_verify_tasks
+
+    start_memo_verify_tasks(scheduler)
 
     __log = fun.get_logger()
 
@@ -1600,10 +1612,16 @@ def create_app(test_config=None):
         code = request.form["code"]
         frequency = request.form["frequency"]
 
-        ai_analyse_obj = AIAnalyse(market)
-        ai_res = ai_analyse_obj.analyse(code, frequency)
+        # AI 调用任务化：不在 WSGI 线程内同步等大模型，返回 task_id 由前端轮询
+        task_id = ai_task_manager.submit(
+            AIAnalyse(market).analyse, code, frequency
+        )
+        return {"state": "running", "task_id": task_id}
 
-        return ai_res
+    @app.route("/ai/task/<task_id>", methods=["GET"])
+    @login_required
+    def ai_task(task_id: str):
+        return ai_task_manager.get(task_id)
 
     @app.route("/ai/analyse_records/<market>", methods=["GET"])
     @login_required
@@ -1630,8 +1648,11 @@ def create_app(test_config=None):
         code = request.form["code"]
         frequency = request.form["frequency"]
 
-        ai_predict_obj = AITrendPredict(market)
-        return ai_predict_obj.predict(code, frequency)
+        # AI 调用任务化：不在 WSGI 线程内同步等大模型，返回 task_id 由前端轮询
+        task_id = ai_task_manager.submit(
+            AITrendPredict(market).predict, code, frequency
+        )
+        return {"state": "running", "task_id": task_id}
 
     @app.route("/ai/predict_records/<market>", methods=["GET"])
     @login_required
@@ -1650,6 +1671,36 @@ def create_app(test_config=None):
     @login_required
     def ai_predict_del(market: str, record_id: int):
         return {"ok": AITrendPredict(market).delete_prediction(record_id)}
+
+    @app.route("/ai/memo_analyse", methods=["POST"])
+    @login_required
+    def ai_memo_analyse():
+        market = request.form["market"]
+        code = request.form["code"]
+        group_name = request.form["group_name"]
+        memo = request.form.get("memo", "")
+        # 周期 CSV（用户勾选、最多 3 项，服务端兜底截断去重）
+        frequencies = [
+            f.strip() for f in request.form.get("frequencys", "d").split(",") if f.strip()
+        ]
+
+        # AI 调用任务化：不在 WSGI 线程内同步等大模型，返回 task_id 由前端轮询
+        task_id = ai_task_manager.submit(
+            AIMemoAnalyse(market).memo_analyse, code, memo, frequencies, group_name
+        )
+        return {"state": "running", "task_id": task_id}
+
+    @app.route("/ai/memo_history", methods=["GET"])
+    @login_required
+    def ai_memo_history():
+        market = request.args["market"]
+        code = request.args["code"]
+        group_name = request.args["group_name"]
+        limit = request.args.get("limit", 20, type=int)
+        return {
+            "ok": True,
+            "data": AIMemoAnalyse(market).memo_history(code, group_name, limit=limit),
+        }
 
     @app.route("/a/bkgn_list", methods=["GET"])
     @login_required

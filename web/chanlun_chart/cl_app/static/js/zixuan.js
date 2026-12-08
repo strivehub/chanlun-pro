@@ -452,6 +452,135 @@ var ZiXuan = (function () {
               // 小屏（手机/平板）按视口百分比自适应
               var areaW = Math.min(Math.round(window.innerWidth * 0.92), 840);
               var areaH = Math.min(Math.round(window.innerHeight * 0.88), 630);
+              // AI 分析：周期勾选行（用户勾选、最多 3 项，默认 d），
+              // 选项来自当前市场支持周期（index.html 注入的全局 market_frequencys）
+              var freqOptions =
+                (typeof market_frequencys !== "undefined" &&
+                  market_frequencys[Utils.get_market()]) ||
+                ["d"];
+              var freqBoxes = freqOptions
+                .map(function (f) {
+                  var checked =
+                    f === "d" ||
+                    (freqOptions.indexOf("d") < 0 && freqOptions[0] === f);
+                  return (
+                    '<label class="zx-memo-freq"><input type="checkbox" class="zx-memo-freq-ck" value="' +
+                    f +
+                    '"' +
+                    (checked ? " checked" : "") +
+                    "> " +
+                    f +
+                    "</label>"
+                  );
+                })
+                .join(" ");
+              // 备注AI分析结果/历史的展示辅助
+              function stripMdCodeBlock(md) {
+                var s = String(md || "");
+                var start = s.match(/^```(?:markdown)?\s*/i);
+                var end = s.match(/\s*```\s*$/);
+                if (start && end) {
+                  return s.slice(start[0].length, s.length - end[0].length);
+                }
+                return s;
+              }
+              function renderMemoVerifyTag(r) {
+                var m = { hit: ["命中", "#5FB878"], invalid: ["失效", "#FF5722"], undecided: ["未决", "#999"] };
+                if (r.verified !== "done" || !r.verify_result) {
+                  return '<span class="zx-memo-vtag" style="color:#999">待对账</span>';
+                }
+                var t = m[r.verify_result] || [r.verify_result, "#999"];
+                return (
+                  '<span class="zx-memo-vtag" style="color:' +
+                  t[1] +
+                  '">' +
+                  t[0] +
+                  "</span>"
+                );
+              }
+              // 历史分析弹窗（自增强入口：用户查阅自己分析历史与实际差距）
+              function openMemoAiHistory() {
+                var loadIdx = layer.load(2);
+                $.ajax({
+                  type: "GET",
+                  url: "/ai/memo_history",
+                  data: {
+                    market: Utils.get_market(),
+                    code: code,
+                    group_name: ZiXuan.zx_group,
+                  },
+                  dataType: "json",
+                  success: function (res) {
+                    layer.close(loadIdx);
+                    if (!res["ok"]) {
+                      layer.msg("历史记录获取失败");
+                      return;
+                    }
+                    var rows = res["data"] || [];
+                    var html =
+                      '<div class="zx-memo-history">';
+                    if (rows.length === 0) {
+                      html += '<div style="padding:20px;text-align:center;color:#999;">暂无历史分析记录</div>';
+                    }
+                    for (var i = 0; i < rows.length; i++) {
+                      var r = rows[i];
+                      html +=
+                        '<details class="zx-memo-history-item"' +
+                        (i === 0 ? " open" : "") +
+                        "><summary>" +
+                        "<b>" +
+                        r["dt"] +
+                        "</b> ｜ 周期 " +
+                        (r["frequencys"] || "-") +
+                        " ｜ 决策 <b>" +
+                        (r["decision"] || "-") +
+                        "</b> ｜ " +
+                        renderMemoVerifyTag(r) +
+                        "</summary><div class='zx-memo-history-msg'>" +
+                        marked.parse(stripMdCodeBlock(r["msg"])) +
+                        "</div></details>";
+                    }
+                    html += "</div>";
+                    layer.open({
+                      type: 1,
+                      title: "历史AI分析 - " + sname + " (" + code + ")",
+                      area: [areaW + "px", areaH + "px"],
+                      content: html,
+                    });
+                  },
+                  error: function () {
+                    layer.close(loadIdx);
+                    layer.msg("历史记录获取失败");
+                  },
+                });
+              }
+              // AI 分析结果弹窗（Markdown 渲染，底部历史分析/关闭）
+              function openMemoAiResult(msgMd) {
+                var rw = Math.min(Math.round(window.innerWidth * 0.86), 720);
+                var rh = Math.min(Math.round(window.innerHeight * 0.8), 560);
+                layer.open({
+                  type: 1,
+                  title: "AI分析建议 - " + sname + " (" + code + ")",
+                  area: [rw + "px", rh + "px"],
+                  content:
+                    '<div style="display:flex;flex-direction:column;height:100%;box-sizing:border-box;">' +
+                    '<div class="zx-memo-ai-result" style="flex:1;overflow-y:auto;padding:14px;">' +
+                    marked.parse(stripMdCodeBlock(msgMd)) +
+                    "</div>" +
+                    '<div style="padding:10px 14px;text-align:right;">' +
+                    ' <button type="button" class="layui-btn layui-btn-primary zx-memo-ai-history">历史分析</button>' +
+                    ' <button type="button" class="layui-btn zx-memo-ai-close">关闭</button>' +
+                    "</div></div>",
+                  success: function (layero) {
+                    layero.find(".zx-memo-ai-history").click(function () {
+                      openMemoAiHistory();
+                    });
+                    layero.find(".zx-memo-ai-close").click(function () {
+                      layer.closeAll("page");
+                    });
+                  },
+                });
+              }
               layer.open({
                 type: 1,
                 title: "编辑备注 - " + sname + " (" + code + ")",
@@ -469,6 +598,12 @@ var ZiXuan = (function () {
                   (memoCreated && memoUpdated ? " ｜ " : "") +
                   (memoUpdated ? "更新：" + memoUpdated : "") +
                   "</span></div>" +
+                  '<div class="zx-memo-aibar">' +
+                  '<span class="zx-memo-tpl-label">AI分析周期（最多3项）：</span>' +
+                  freqBoxes +
+                  ' <button type="button" class="layui-btn layui-btn-sm layui-btn-warm zx-memo-ai">AI分析</button>' +
+                  ' <button type="button" class="layui-btn layui-btn-sm layui-btn-primary zx-memo-ai-history-btn">历史分析</button>' +
+                  "</div>" +
                   '<textarea class="zx-memo-editor" style="flex:1;resize:none;padding:10px;border:1px solid #d2d2d2;border-radius:4px;font-size:13px;line-height:1.6;" ' +
                   'placeholder="记录自己的信息，如：买入理由/观察点/止损位…">' +
                   memo
@@ -482,6 +617,86 @@ var ZiXuan = (function () {
                   "</div></div>",
                 success: function (layero) {
                   var $editor = layero.find(".zx-memo-editor");
+                  // AI分析周期勾选限制：最多 3 项，超选回退本次勾选
+                  layero.find(".zx-memo-freq-ck").change(function () {
+                    if (
+                      this.checked &&
+                      layero.find(".zx-memo-freq-ck:checked").length > 3
+                    ) {
+                      this.checked = false;
+                      layer.msg("最多可选 3 个分析周期");
+                    }
+                  });
+                  layero.find(".zx-memo-ai-history-btn").click(function () {
+                    openMemoAiHistory();
+                  });
+                  // AI分析：周期勾选 + textarea 实时值（无需先保存）→ 任务化轮询
+                  layero.find(".zx-memo-ai").click(function () {
+                    var freqs = [];
+                    layero.find(".zx-memo-freq-ck:checked").each(function () {
+                      freqs.push(this.value);
+                    });
+                    if (freqs.length === 0) {
+                      layer.msg("请至少勾选一个分析周期");
+                      return;
+                    }
+                    var $aiBtn = layero.find(".zx-memo-ai");
+                    $aiBtn
+                      .addClass("layui-btn-disabled")
+                      .attr("disabled", true)
+                      .html("分析中...");
+                    $.ajax({
+                      type: "POST",
+                      url: "/ai/memo_analyse",
+                      data: {
+                        market: Utils.get_market(),
+                        group_name: ZiXuan.zx_group,
+                        code: code,
+                        memo: $editor.val(),
+                        frequencys: freqs.join(","),
+                      },
+                      dataType: "json",
+                      success: function (res) {
+                        if (res.task_id) {
+                          Utils.pollAiTask(
+                            res.task_id,
+                            function (task) {
+                              var result = task.result || {};
+                              if (result["ok"] === true) {
+                                openMemoAiResult(result["msg"] || "");
+                              } else {
+                                layer.msg(result["msg"] || "AI分析失败");
+                              }
+                              $aiBtn
+                                .removeClass("layui-btn-disabled")
+                                .attr("disabled", false)
+                                .html("AI分析");
+                            },
+                            function () {
+                              $aiBtn
+                                .removeClass("layui-btn-disabled")
+                                .attr("disabled", false)
+                                .html("AI分析");
+                              layer.msg("AI分析任务丢失");
+                            }
+                          );
+                          return;
+                        }
+                        $aiBtn
+                          .removeClass("layui-btn-disabled")
+                          .attr("disabled", false)
+                          .html("AI分析");
+                        layer.msg(res["msg"] || "AI分析失败");
+                      },
+                      error: function () {
+                        $aiBtn
+                          .removeClass("layui-btn-disabled")
+                          .attr("disabled", false)
+                          .html("AI分析");
+                        layer.msg("AI分析失败，查看控制台，查找错误问题");
+                      },
+                    });
+                  });
                   layero.find(".zx-memo-tpl").click(function () {
                     var text = memoTemplates[$(this).data("tpl")] || "";
                     if (!text) return;

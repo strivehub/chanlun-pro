@@ -123,6 +123,33 @@ var AI = (function () {
           },
           dataType: "json",
           success: function (res) {
+            // 后端已任务化：提交返回 task_id，轮询 /ai/task/<id> 取结果
+            if (res.task_id) {
+              Utils.pollAiTask(
+                res.task_id,
+                function (task) {
+                  var result = task.result || {};
+                  if (result["ok"] === true) {
+                    layer.msg("分析成功");
+                    // 重载表格数据
+                    AI.get_ai_analyse_records();
+                  } else {
+                    layer.msg(result["msg"] || "分析失败");
+                  }
+                  $("#ai_analyse_btn")
+                    .removeClass("layui-btn-disabled")
+                    .attr("disabled", false);
+                  $("#ai_analyse_btn").html("分析");
+                },
+                function () {
+                  $("#ai_analyse_btn")
+                    .removeClass("layui-btn-disabled")
+                    .attr("disabled", false);
+                  $("#ai_analyse_btn").html("分析");
+                }
+              );
+              return;
+            }
             if (res["ok"] === true) {
               layer.msg("分析成功");
               // 重载表格数据

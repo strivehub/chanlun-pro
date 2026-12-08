@@ -6,46 +6,26 @@ from chanlun.cl_interface import BI, ICL, XD
 from chanlun.cl_utils import query_cl_chart_config, web_batch_get_cl_datas
 from chanlun.db import TableByAIAnalyse, db
 from chanlun.exchange import Market, get_exchange
+from chanlun.tools import ai_prompts
 from chanlun.tools.ai_client import request_ai_model
 from chanlun.tools.ai_predict import format_recent_kline_ma_table
 
 
 class AIAnalyse:
+    # 提示词版本：随指令层变更递增，prompt 字段落库可追溯（单一来源见 ai_prompts）
+    PROMPT_VERSION = ai_prompts.PROMPT_VERSION
+
     def __init__(self, market: str):
         self.market = market
         self.ex = get_exchange(market=Market(self.market))
 
-        self.map_dircetion_type = {"up": "向上", "down": "向下"}
-        self.map_zs_type = {"up": "上涨中枢", "down": "下跌中枢", "zd": "震荡中枢"}
-        self.map_zss_direction = {
-            "up": "上涨趋势",
-            "down": "下跌趋势",
-            None: "中枢扩展",
-        }
-        self.map_config_zs_type = {
-            "zs_type_bz": "标准中枢",
-            "zs_type_dn": "段内中枢",
-            "zs_type_fx": "方向中枢",
-            "zs_type_fl": "分类中枢",
-        }
-        self.map_mmd_type = {
-            "1buy": "一买",
-            "1sell": "一卖",
-            "2buy": "二买",
-            "2sell": "二卖",
-            "3buy": "三买",
-            "3sell": "三卖",
-            "l2buy": "类二买",
-            "l2sell": "类二卖",
-            "l3buy": "类三买",
-            "l3sell": "类三卖",
-        }
-        self.map_bc_type = {
-            "bi": "笔背驰",
-            "xd": "线段背驰",
-            "pz": "盘整背驰",
-            "qs": "趋势背驰",
-        }
+        # 枚举映射统一由 ai_prompts 共享层维护（属性名保留历史拼写以兼容既有引用）
+        self.map_dircetion_type = ai_prompts.MAP_DIRECTION
+        self.map_zs_type = ai_prompts.MAP_ZS_TYPE
+        self.map_zss_direction = ai_prompts.MAP_ZSS_DIRECTION
+        self.map_config_zs_type = ai_prompts.MAP_CONFIG_ZS_TYPE
+        self.map_mmd_type = ai_prompts.MAP_MMD_TYPE
+        self.map_bc_type = ai_prompts.MAP_BC_TYPE
 
     def analyse(self, code: str, frequency: str) -> dict:
         """
@@ -58,14 +38,18 @@ class AIAnalyse:
         cds = web_batch_get_cl_datas(self.market, code, {frequency: klines}, cl_config)
         cd = cds[0]
         try:
-            prompt = self.prompt(cd=cd)
+            user_prompt = self.prompt(cd=cd)
+            system_prompt = self.system_prompt()
         except Exception as e:
             return {"ok": False, "msg": f"获取缠论当前 Prompt 异常：{e}"}
 
-        analyse_res = self.req_llm_ai_model(prompt)
+        analyse_res = self.req_llm_ai_model(user_prompt, system_prompt)
 
         if analyse_res["ok"]:
-            # 记录数据库
+            # 记录数据库（完整对话留痕：system + user）
+            full_prompt = (
+                f"# [system]\n{system_prompt}\n\n# [user]\n{user_prompt}"
+            )
             with db.Session() as session:
                 record = TableByAIAnalyse(
                     market=self.market,
@@ -74,13 +58,14 @@ class AIAnalyse:
                     frequency=frequency,
                     model=analyse_res["model"],
                     msg=analyse_res["msg"],
-                    prompt=prompt,
+                    prompt=full_prompt,
                     dt=datetime.datetime.now(),
                 )
                 session.add(record)
                 session.commit()
 
-        return {"ok": True, "msg": analyse_res["msg"]}
+        # 透传 LLM 调用结果，失败不能谎报 ok（前端据 ok 提示"分析成功"）
+        return {"ok": analyse_res["ok"], "msg": analyse_res["msg"]}
 
     def analyse_records(self, page: int = 1, limit: int = 20):
         """
@@ -124,33 +109,37 @@ class AIAnalyse:
         return record_dicts, total
 
     def get_line_mmds(self, line: Union[BI, XD]):
-        mmds = list(set(line.line_mmds("|")))
-        mmds = [self.map_mmd_type[_m] for _m in mmds]
-        return "|".join(mmds)
+        return ai_prompts.line_mmds_text(line)
 
     def get_line_bcs(self, line: Union[BI, XD]):
-        bcs = list(set(line.line_bcs("|")))
-        bcs = [self.map_bc_type[_b] for _b in bcs]
-        return "|".join(bcs)
+        return ai_prompts.line_bcs_text(line)
+
+    def system_prompt(self) -> str:
+        """
+        指令层：角色与分析要求（进入 system 消息）。
+        """
+        return (
+            f"# 提示词版本：{self.PROMPT_VERSION}\n"
+            "你是缠论行情分析助手。请根据给定的笔、线段、中枢数据，"
+            "分析后续可能走势，并按照概率排序输出。\n"
+            "**输出格式：Markdown**"
+        )
 
     def prompt(self, cd: ICL) -> str:
+        """
+        数据层：当前品种/最近K线均线/最新笔/线段/中枢（进入 user 消息）。
+        """
         stock_info = self.ex.stock_info(cd.get_code())
         if stock_info is None:
             raise Exception(f"股票信息获取失败 {cd.get_code()}")
         stock_name = stock_info["name"]
 
         # 设置数值的精度变量
-        precision = (
-            len(str(stock_info["precision"])) - 1
-            if "precision" in stock_info.keys()
-            else 2
-        )
+        precision = ai_prompts.stock_precision(stock_info)
 
         k = cd.get_src_klines()[-1]
         # Markdown 格式的提示词
         prompt = "```markdown\n# 缠论技术分析\n\n"
-        prompt += "请根据以下缠论数据，分析后续可能走势，并按照概率排序输出。\n\n"
-        prompt += "**输出格式：Markdown**\n\n"
         prompt += f"## 当前品种\n- **代码/名称**：`{cd.get_code()} - {stock_name}`\n- **数据周期**：`{cd.get_frequency()}`\n- **当前时间**：`{fun.datetime_to_str(k.date)}`\n- **最新价格**：`{round(k.c, precision)}`\n\n"
 
         # 最近 K 线与均线结构化数据
@@ -197,11 +186,16 @@ class AIAnalyse:
         prompt += "请根据以上提供的笔/线段/中枢数据，进行分析。"
         return prompt
 
-    def req_llm_ai_model(self, prompt: str) -> dict:
+    def req_llm_ai_model(self, user_prompt: str, system_prompt: str) -> dict:
         """
-        根据配置，调用 OpenAI 兼容的大模型服务
+        根据配置，调用 OpenAI 兼容的大模型服务。
+        分析类输出为 Markdown 行文：适度 temperature 保留表述自然度。
         """
-        return request_ai_model(prompt)
+        return request_ai_model(
+            user_prompt,
+            system_prompt=system_prompt,
+            temperature=0.5,
+        )
 
 
 if __name__ == "__main__":

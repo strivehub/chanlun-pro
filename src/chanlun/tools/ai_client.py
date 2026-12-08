@@ -40,7 +40,18 @@ def request_ai_model(
     response_format: dict[str, Any] | None = None,
     temperature: float | None = None,
     max_tokens: int | None = None,
+    system_prompt: str | None = None,
+    timeout: float = 120.0,
+    max_retries: int = 1,
 ) -> dict:
+    """
+    调用 OpenAI 兼容的大模型服务。
+
+    system_prompt: 角色与任务约束等放入 system 消息（指令遵循优于 user 内嵌）
+    timeout: 单次请求超时（秒）。默认 120s——LLM 推理通常 30-60s，
+        openai 客户端默认 600s 会在网络异常时长占调用线程，必须收紧
+    max_retries: 客户端内的网络层重试次数（默认 1，避免重复计费放大延迟）
+    """
     ai_config = resolve_ai_config(config_module)
     if ai_config.api_key == "" or ai_config.model == "":
         return {
@@ -50,10 +61,19 @@ def request_ai_model(
         }
 
     try:
-        client = client_factory(api_key=ai_config.api_key, base_url=ai_config.api_url)
+        client = client_factory(
+            api_key=ai_config.api_key,
+            base_url=ai_config.api_url,
+            timeout=timeout,
+            max_retries=max_retries,
+        )
+        messages = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": prompt})
         kwargs = {
             "model": ai_config.model,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": messages,
         }
         if response_format is not None:
             kwargs["response_format"] = response_format

@@ -7,6 +7,7 @@ from chanlun import fun
 from chanlun.cl_interface import ICL
 from chanlun.cl_utils import query_cl_chart_config, web_batch_get_cl_datas
 from chanlun.exchange import Market, get_exchange
+from chanlun.tools import ai_prompts
 from chanlun.tools.ai_client import request_ai_model
 
 
@@ -71,6 +72,11 @@ class AITrendPredict:
     模型只负责输出严格 JSON 的走势假设，后端负责校验、补齐时间坐标并保存。
     """
 
+    # 提示词版本：随指令层（system_prompt）变更而递增，
+    # 落库到 predictions JSON，保证历史记录可按版本横向对比
+    # 提示词版本：单一来源见 ai_prompts，落库 prompt_version 字段可追溯
+    PROMPT_VERSION = ai_prompts.PROMPT_VERSION
+
     FREQUENCY_SECONDS = {
         "10s": 10,
         "30s": 30,
@@ -103,11 +109,12 @@ class AITrendPredict:
 
         try:
             cd = self._load_cl_data(code, frequency)
-            prompt = self.prompt(cd)
+            user_prompt = self.prompt(cd)
+            system_prompt = self.system_prompt()
         except Exception as e:
             return {"ok": False, "msg": f"生成预测提示词异常：{e}"}
 
-        ai_res = self.req_llm_ai_model(prompt)
+        ai_res = self.req_llm_ai_model(user_prompt, system_prompt)
         if ai_res["ok"] is False:
             return {"ok": False, "msg": ai_res["msg"]}
 
@@ -115,15 +122,21 @@ class AITrendPredict:
             raw_data = self.extract_response_json(ai_res["msg"])
             normalized = self.normalize_response(raw_data)
             normalized = self.fill_missing_times(normalized, cd, frequency)
+            # 落库携带提示词版本，历史记录可按版本对比
+            normalized["prompt_version"] = self.PROMPT_VERSION
         except Exception as e:
             return {"ok": False, "msg": f"AI 返回格式错误：{e}", "raw": ai_res["msg"]}
 
+        # 完整对话留痕：system + user 两段拼合入库
+        ai_res["full_prompt"] = (
+            f"# [system]\n{system_prompt}\n\n# [user]\n{user_prompt}"
+        )
         record_id = self.save_prediction(
             code=code,
             stock_name=stock["name"],
             frequency=frequency,
             model=ai_res["model"],
-            prompt=prompt,
+            prompt=ai_res["full_prompt"],
             msg=normalized.get("msg", ""),
             prediction_payload=normalized,
             raw_response=ai_res["msg"],
@@ -143,17 +156,13 @@ class AITrendPredict:
             self.market, code, {frequency: klines}, cl_config
         )[0]
 
-    def prompt(self, cd: ICL) -> str:
-        stock_info = self.ex.stock_info(cd.get_code())
-        stock_name = stock_info["name"] if stock_info else cd.get_code()
-        precision = (
-            len(str(stock_info["precision"])) - 1
-            if stock_info and "precision" in stock_info.keys()
-            else 2
-        )
-        k = cd.get_src_klines()[-1]
-
+    def system_prompt(self) -> str:
+        """
+        指令层：角色约束 + 严格输出要求 + 输出 JSON 示例 + 提示词版本。
+        进入 system 消息（指令遵循优于内嵌在 user 消息中）。
+        """
         lines = []
+        lines.append(f"# 提示词版本：{self.PROMPT_VERSION}")
         lines.append("# 角色与任务")
         lines.append(
             "你是缠论行情分析助手。请根据给定的笔、线段、中枢数据，基于“走势必完美”和“完全分类”推演后续走势。"
@@ -165,6 +174,90 @@ class AITrendPredict:
             "预测必须是概率化假设，不得写成确定性结论；每个分类必须有明确边界条件，避免含糊表述。"
         )
         lines.append("")
+        self._append_output_requirements(lines)
+        return "\n".join(lines)
+
+    def _append_output_requirements(self, lines: list) -> None:
+        lines.append("# 严格输出要求")
+        lines.append("只返回 JSON，不要 Markdown，不要代码块，不要额外解释。")
+        lines.append(
+            "必须返回 complete_classification.classes，分类应覆盖当前结构之后的全部主要演化，不允许只给单一路径。"
+        )
+        lines.append(
+            "通常至少包含：向上离开/突破、向下离开/破坏、继续围绕中枢震荡或延伸；若当前结构不适用，可按实际结构重命名，但要穷尽。"
+        )
+        lines.append(
+            "每个 class 的 probability 必须是 0 到 1 的数字，并按 probability 从高到低排序。"
+        )
+        lines.append("每个 class 至少包含 1 条 bis，每条 bi 必须有两个点。")
+        lines.append(
+            "每个 class 必须包含 trigger、boundary、action、basis；levels 可给触发线/失效线/中枢边界。"
+        )
+        lines.append(
+            "points 中优先使用 bar_offset 表示从当前 K 线之后第几根 K 线，bar_offset 必须为正整数；price 必须为数字。"
+        )
+        lines.append("如果给出 invalid_price，必须是数字；basis 用一句话说明缠论依据。")
+        lines.append("")
+        lines.append(self._output_json_example())
+
+    @staticmethod
+    def _output_json_example() -> str:
+        return json.dumps(
+            {
+                "msg": "一句总述：当前结构的完全分类结论",
+                "complete_classification": {
+                    "summary": "完全分类总述",
+                    "current_structure": "当前缠论结构，例如：30分钟中枢震荡末端/上升线段未完成",
+                    "classes": [
+                        {
+                            "key": "up_break",
+                            "name": "向上突破/离开",
+                            "direction": "up",
+                            "probability": 0.4,
+                            "trigger": "触发条件，例如有效站上ZG并回抽不入中枢",
+                            "boundary": "分类边界，例如ZG=0，ZD=0",
+                            "action": "应对，例如等待三买确认后跟随",
+                            "basis": "缠论依据",
+                            "invalid_price": 0,
+                            "bis": [
+                                {
+                                    "points": [
+                                        {"bar_offset": 0, "price": 0},
+                                        {"bar_offset": 5, "price": 0},
+                                    ],
+                                    "linestyle": "1",
+                                    "text": "上破 40%",
+                                }
+                            ],
+                            "levels": [
+                                {
+                                    "price": 0,
+                                    "type": "trigger",
+                                    "text": "触发线",
+                                },
+                                {
+                                    "price": 0,
+                                    "type": "invalid",
+                                    "text": "失效线",
+                                },
+                            ],
+                        }
+                    ],
+                },
+            },
+            ensure_ascii=False,
+        )
+
+    def prompt(self, cd: ICL) -> str:
+        """
+        数据层：当前品种/最近K线均线/最新笔/线段/中枢（进入 user 消息）。
+        """
+        stock_info = self.ex.stock_info(cd.get_code())
+        stock_name = stock_info["name"] if stock_info else cd.get_code()
+        precision = ai_prompts.stock_precision(stock_info)
+        k = cd.get_src_klines()[-1]
+
+        lines = []
         lines.append("# 当前品种")
         lines.append(f"- 代码/名称：{cd.get_code()} - {stock_name}")
         lines.append(f"- 周期：{cd.get_frequency()}")
@@ -206,73 +299,6 @@ class AITrendPredict:
                     f"zg={round(zs.zg, precision)} zd={round(zs.zd, precision)} level={zs.level}"
                 )
         lines.append("")
-        lines.append("# 严格输出要求")
-        lines.append("只返回 JSON，不要 Markdown，不要代码块，不要额外解释。")
-        lines.append(
-            "必须返回 complete_classification.classes，分类应覆盖当前结构之后的全部主要演化，不允许只给单一路径。"
-        )
-        lines.append(
-            "通常至少包含：向上离开/突破、向下离开/破坏、继续围绕中枢震荡或延伸；若当前结构不适用，可按实际结构重命名，但要穷尽。"
-        )
-        lines.append(
-            "每个 class 的 probability 必须是 0 到 1 的数字，并按 probability 从高到低排序。"
-        )
-        lines.append("每个 class 至少包含 1 条 bis，每条 bi 必须有两个点。")
-        lines.append(
-            "每个 class 必须包含 trigger、boundary、action、basis；levels 可给触发线/失效线/中枢边界。"
-        )
-        lines.append(
-            "points 中优先使用 bar_offset 表示从当前 K 线之后第几根 K 线，bar_offset 必须为正整数；price 必须为数字。"
-        )
-        lines.append("如果给出 invalid_price，必须是数字；basis 用一句话说明缠论依据。")
-        lines.append("")
-        lines.append(
-            json.dumps(
-                {
-                    "msg": "一句总述：当前结构的完全分类结论",
-                    "complete_classification": {
-                        "summary": "完全分类总述",
-                        "current_structure": "当前缠论结构，例如：30分钟中枢震荡末端/上升线段未完成",
-                        "classes": [
-                            {
-                                "key": "up_break",
-                                "name": "向上突破/离开",
-                                "direction": "up",
-                                "probability": 0.4,
-                                "trigger": "触发条件，例如有效站上ZG并回抽不入中枢",
-                                "boundary": "分类边界，例如ZG=0，ZD=0",
-                                "action": "应对，例如等待三买确认后跟随",
-                                "basis": "缠论依据",
-                                "invalid_price": 0,
-                                "bis": [
-                                    {
-                                        "points": [
-                                            {"bar_offset": 0, "price": 0},
-                                            {"bar_offset": 5, "price": 0},
-                                        ],
-                                        "linestyle": "1",
-                                        "text": "上破 40%",
-                                    }
-                                ],
-                                "levels": [
-                                    {
-                                        "price": 0,
-                                        "type": "trigger",
-                                        "text": "触发线",
-                                    },
-                                    {
-                                        "price": 0,
-                                        "type": "invalid",
-                                        "text": "失效线",
-                                    },
-                                ],
-                            }
-                        ],
-                    },
-                },
-                ensure_ascii=False,
-            )
-        )
         return "\n".join(lines)
 
     @staticmethod
@@ -392,37 +418,60 @@ class AITrendPredict:
             "classes": classes,
         }
 
+    # 日线类周期：AI 输出的 bar_offset 按自然日换算后可能落在周末（休市无K线）
+    DAILY_FREQUENCIES = ("d", "2d")
+
+    @classmethod
+    def _align_daily_time(cls, ts: int, frequency: str) -> int:
+        """日/2d 周期：目标时间落周末则前滚到周一同一时刻；其余周期原样返回"""
+        if frequency not in cls.DAILY_FREQUENCIES:
+            return ts
+        dt = datetime.datetime.fromtimestamp(ts)
+        if dt.weekday() >= 5:  # 5=周六 6=周日 → 前滚到周一
+            dt += datetime.timedelta(days=7 - dt.weekday())
+        return int(dt.timestamp())
+
     @classmethod
     def fill_missing_times(cls, data: dict, cd: ICL, frequency: str) -> dict:
         current_time = fun.datetime_to_int(cd.get_src_klines()[-1].date)
         step_seconds = cls.FREQUENCY_SECONDS.get(frequency, 86400)
         for item in data.get("complete_classification", {}).get("classes", []):
-            cls.fill_item_times(item, current_time, step_seconds)
+            cls.fill_item_times(item, current_time, step_seconds, frequency)
             for level in item.get("levels", []):
                 if "time" not in level:
-                    level["time"] = (
-                        current_time + level.get("bar_offset", 1) * step_seconds
+                    level["time"] = cls._align_daily_time(
+                        current_time + level.get("bar_offset", 1) * step_seconds,
+                        frequency,
                     )
                 level.pop("bar_offset", None)
         return data
 
-    @staticmethod
-    def fill_item_times(item: dict, current_time: int, step_seconds: int) -> None:
+    @classmethod
+    def fill_item_times(
+        cls, item: dict, current_time: int, step_seconds: int, frequency: str = ""
+    ) -> None:
         prev_end_time = current_time
         for bi in item.get("bis", []):
             pts = bi["points"]
             if "time" not in pts[0]:
                 calc_start = current_time + pts[0]["bar_offset"] * step_seconds
-                pts[0]["time"] = max(calc_start, prev_end_time + step_seconds)
+                pts[0]["time"] = cls._align_daily_time(
+                    max(calc_start, prev_end_time + step_seconds), frequency
+                )
             if "time" not in pts[1]:
                 stretched_end = current_time + pts[1]["bar_offset"] * (step_seconds * 5)
-                pts[1]["time"] = max(stretched_end, pts[0]["time"] + step_seconds)
+                pts[1]["time"] = cls._align_daily_time(
+                    max(stretched_end, pts[0]["time"] + step_seconds), frequency
+                )
             for pt in pts:
                 pt.pop("bar_offset", None)
             prev_end_time = pts[1]["time"]
         for level in item.get("levels", []):
             if "time" not in level:
-                level["time"] = current_time + level.get("bar_offset", 1) * step_seconds
+                level["time"] = cls._align_daily_time(
+                    current_time + level.get("bar_offset", 1) * step_seconds,
+                    frequency,
+                )
             level.pop("bar_offset", None)
 
     def save_prediction(
@@ -437,6 +486,7 @@ class AITrendPredict:
         raw_response: str,
     ) -> int:
         from chanlun.db import TableByAIPrediction, db
+        from chanlun.tools.ai_verify import AIPredictionVerifier
 
         with db.Session() as session:
             record = TableByAIPrediction(
@@ -450,6 +500,8 @@ class AITrendPredict:
                 msg=msg,
                 predictions=json.dumps(prediction_payload, ensure_ascii=False),
                 raw_response=raw_response,
+                # 校准对账闭环：落库即记录预测失效时间（最后预测点时间）
+                expiry_dt=AIPredictionVerifier.calc_expiry(prediction_payload),
             )
             session.add(record)
             session.commit()
@@ -504,8 +556,14 @@ class AITrendPredict:
             session.commit()
         return deleted > 0
 
-    def req_llm_ai_model(self, prompt: str) -> dict:
+    def req_llm_ai_model(self, user_prompt: str, system_prompt: str) -> dict:
+        """
+        走势推演要求输出稳定、可复现：低 temperature 抑制发散；
+        json_object 保证结构化输出。
+        """
         return request_ai_model(
-            prompt,
+            user_prompt,
+            system_prompt=system_prompt,
             response_format={"type": "json_object"},
+            temperature=0.2,
         )

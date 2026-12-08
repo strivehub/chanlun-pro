@@ -321,6 +321,67 @@ body.zx-menu-hidden #chart_menu {
   white-space: nowrap;
 }
 
+/* 编辑器：AI分析周期勾选行 */
+.zx-memo-aibar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 0 2px 8px 2px;
+}
+
+.zx-memo-freq {
+  font-size: 12px;
+  color: #666;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.zx-memo-freq input {
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+/* 历史分析弹窗：时间倒序列表，单项可折叠展开 */
+.zx-memo-history {
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 10px 4px;
+}
+
+.zx-memo-history-item {
+  border: 1px solid #e6e6e6;
+  border-radius: 4px;
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+
+.zx-memo-history-item summary {
+  padding: 8px 12px;
+  font-size: 12px;
+  cursor: pointer;
+  background: #f8f8f8;
+  user-select: none;
+}
+
+.zx-memo-history-item summary:hover {
+  background: #f2f2f2;
+}
+
+.zx-memo-history-msg {
+  padding: 8px 14px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.zx-memo-history-msg table,
+.zx-memo-history-msg tr,
+.zx-memo-history-msg td,
+.zx-memo-history-msg th {
+  border: #ccc 1px solid;
+}
+
 .ai-analyse-div table, tr, td, th {
   border: #5f5f5f 1px solid;
 }

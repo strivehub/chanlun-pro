@@ -141,6 +141,39 @@ var Utils = (function () {
 
   return {
     apply_ths_bar_visible: apply_ths_bar_visible,
+    // AI 任务轮询：后端 /ai/* 已任务化，提交返回 task_id 后由此轮询取结果
+    pollAiTask: function (taskId, onDone, onLost, intervalMs) {
+      intervalMs = intervalMs || 2000;
+      var maxPolls = 400; // 2s × 400 ≈ 13分钟上限，防止无限轮询
+      var polls = 0;
+      function poll() {
+        if (polls++ > maxPolls) {
+          if (onLost) onLost();
+          layer.msg("AI任务轮询超时");
+          return;
+        }
+        $.get({
+          url: "/ai/task/" + taskId,
+          dataType: "json",
+          success: function (res) {
+            if (res.state === "done") {
+              onDone(res);
+              return;
+            }
+            if (res.state === "not_found") {
+              if (onLost) onLost();
+              layer.msg("AI任务不存在或已过期");
+              return;
+            }
+            setTimeout(poll, intervalMs);
+          },
+          error: function () {
+            setTimeout(poll, intervalMs * 2);
+          },
+        });
+      }
+      poll();
+    },
     get_local_data: function (key) {
       if (layui.data("tv_chart")) {
         let val = layui.data("tv_chart")[key];

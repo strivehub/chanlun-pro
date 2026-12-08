@@ -1,3 +1,4 @@
+from chanlun import fun
 from chanlun.base import Market
 from chanlun.db import db
 from chanlun.exchange import get_exchange
@@ -206,6 +207,13 @@ class ZiXuan:
         if zx_group == ZX_GROUP_ALL:
             return False
         db.zx_del_group_stock(self.market_type, zx_group, code)
+        # 级联擦除：删标的后该标的的全部备注 AI 分析记录（含自增强历史）一并删除
+        try:
+            from chanlun.tools.ai_memo import delete_memo_analyses
+
+            delete_memo_analyses(self.market_type, zx_group, code)
+        except Exception as e:  # noqa: BLE001
+            fun.get_logger().error(f"删除备注AI分析记录失败 {code}：{e}")
         return True
 
     def color_stock(self, zx_group, code, color):

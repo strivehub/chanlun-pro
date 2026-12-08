@@ -366,6 +366,20 @@ var AIPrediction = (function () {
       dataType: "json",
       data: info,
       success: function (res) {
+        // 后端已任务化：提交返回 task_id，轮询 /ai/task/<id> 取结果
+        if (res.task_id) {
+          Utils.pollAiTask(res.task_id, function (task) {
+            closeLoading();
+            var result = task.result;
+            if (result && result.ok === true) {
+              draw(manager, result.complete_classification);
+              layer.msg("AI预测完成");
+              return;
+            }
+            layer.msg((result && result.msg) || "AI预测失败");
+          }, closeLoading);
+          return;
+        }
         closeLoading();
         if (res.ok === true) {
           draw(manager, res.complete_classification);

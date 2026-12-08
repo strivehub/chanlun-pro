@@ -276,6 +276,62 @@ def migrate_zixuan_watchlist_schema(engine) -> list:
     return executed
 
 
+_AI_PREDICTION_VERIFY_COLUMNS = (
+    "verified",
+    "verify_result",
+    "expiry_dt",
+    "verify_dt",
+)
+
+_MYSQL_AI_PREDICTION_VERIFY_DDL = {
+    "verified": (
+        "ALTER TABLE `cl_ai_predictions` ADD COLUMN `verified` VARCHAR(20) NULL "
+        "COMMENT '校准状态：pending=未决 done=已校准'"
+    ),
+    "verify_result": (
+        "ALTER TABLE `cl_ai_predictions` ADD COLUMN `verify_result` TEXT NULL "
+        "COMMENT '校准明细 JSON'"
+    ),
+    "expiry_dt": (
+        "ALTER TABLE `cl_ai_predictions` ADD COLUMN `expiry_dt` DATETIME NULL "
+        "COMMENT '预测失效时间'"
+    ),
+    "verify_dt": (
+        "ALTER TABLE `cl_ai_predictions` ADD COLUMN `verify_dt` DATETIME NULL "
+        "COMMENT '校准时间'"
+    ),
+}
+
+_SQLITE_AI_PREDICTION_VERIFY_DDL = {
+    "verified": "ALTER TABLE cl_ai_predictions ADD COLUMN verified VARCHAR(20)",
+    "verify_result": "ALTER TABLE cl_ai_predictions ADD COLUMN verify_result TEXT",
+    "expiry_dt": "ALTER TABLE cl_ai_predictions ADD COLUMN expiry_dt DATETIME",
+    "verify_dt": "ALTER TABLE cl_ai_predictions ADD COLUMN verify_dt DATETIME",
+}
+
+
+def migrate_ai_prediction_schema(engine) -> list:
+    """幂等补齐 cl_ai_predictions 的校准对账列，返回本次实际执行的列名。"""
+    inspector = inspect(engine)
+    if not inspector.has_table("cl_ai_predictions"):
+        return []
+
+    existing = {col["name"] for col in inspector.get_columns("cl_ai_predictions")}
+    if engine.dialect.name == "mysql":
+        ddl_map = _MYSQL_AI_PREDICTION_VERIFY_DDL
+    else:
+        ddl_map = _SQLITE_AI_PREDICTION_VERIFY_DDL
+
+    executed = []
+    with engine.begin() as conn:
+        for column_name in _AI_PREDICTION_VERIFY_COLUMNS:
+            if column_name in existing:
+                continue
+            conn.execute(text(ddl_map[column_name]))
+            executed.append(column_name)
+    return executed
+
+
 class TableByCache(Base):
     # 各种乱七八杂的信息
     __tablename__ = "cl_cache"
@@ -558,6 +614,40 @@ class TableByAIPrediction(Base):
     msg = Column(Text, comment="预测结论")
     predictions = Column(Text, comment="结构化预测数据 JSON")
     raw_response = Column(Text, comment="AI 原始响应")
+    # 校准对账闭环（AI 改造 D 项）：predicted → outcome 留痕
+    verified = Column(String(20), comment="校准状态：pending=未决 done=已校准")
+    verify_result = Column(Text, comment="校准明细 JSON（各分类 hit/invalid/undecided）")
+    expiry_dt = Column(DateTime, comment="预测失效时间（最后预测点时间）")
+    verify_dt = Column(DateTime, comment="校准时间")
+
+    # 添加配置设置编码
+    __table_args__ = {"mysql_collate": "utf8mb4_general_ci"}
+
+
+class TableByAIMemoAnalyse(Base):
+    # 自选备注 AI 分析记录（含自增强闭环：历史注入 + 日线对账）
+    __tablename__ = "cl_ai_memo_analyses"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    market = Column(String(20), comment="市场")
+    zx_group = Column(String(20), comment="自选组")
+    stock_code = Column(String(20), comment="标的")
+    stock_name = Column(String(100), comment="标的名称")
+    frequencys = Column(String(50), comment="分析周期（逗号分隔，如 w,d,30m）")
+    memo = Column(Text, comment="分析时用户备注快照")
+    dt = Column(DateTime, comment="分析时间")
+    model = Column(String(100), comment="分析模型")
+    prompt = Column(Text, comment="分析提示词")
+    prompt_version = Column(String(20), comment="提示词版本")
+    msg = Column(Text, comment="AI 建议全文（末尾含 JSON 决策块，留痕用）")
+    decision = Column(String(20), comment="结构化决策：buy/hold/reduce/sell/wait")
+    direction = Column(String(20), comment="结构化方向：up/down/range")
+    entry = Column(Float, comment="建议入场价")
+    stop_loss = Column(Float, comment="建议止损价")
+    target = Column(Float, comment="建议目标价")
+    # 自增强对账（日线 K 线基准：止损打穿→invalid / 目标达到→hit）
+    verified = Column(String(20), comment="校准状态：pending=未决 done=已校准")
+    verify_result = Column(String(20), comment="对账结论：hit/invalid/undecided")
+    verify_dt = Column(DateTime, comment="校准时间")
 
     # 添加配置设置编码
     __table_args__ = {"mysql_collate": "utf8mb4_general_ci"}
@@ -721,6 +811,8 @@ class DB:
         migrate_zx_group_schema(self.engine)
         # cl_zixuan_watchlist 历史表幂等补齐备注时间戳列
         migrate_zixuan_watchlist_schema(self.engine)
+        # cl_ai_predictions 历史表幂等补齐校准对账列
+        migrate_ai_prediction_schema(self.engine)
 
         self.__cache_tables = {}
 
