@@ -104,16 +104,35 @@ def _free_web_port(port: int):
     except Exception:  # noqa: BLE001
         pass
 
-    # taskkill /F /T 连同子进程树一并结束（只杀单个进程会留子进程占着 socket）
+    # 结束进程树：taskkill /F /T 对本工程服务进程实测不可靠
+    # （报 "timeout period expired" 杀不掉且 capture_output 吞掉报错，
+    # 表现为"已自动结束"但端口仍 LISTENING，新进程初始化几十秒后 bind 才失败）。
+    # 首选 psutil 递归杀（先子进程后父进程），失败再降级 taskkill 兜底。
     for _p, _ in _alive:
+        _killed = False
         try:
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(_p)],
-                capture_output=True,
-                timeout=10,
-            )
-        except Exception:  # noqa: BLE001
+            import psutil
+
+            _proc = psutil.Process(_p)
+            for _child in _proc.children(recursive=True):
+                try:
+                    _child.kill()
+                except psutil.Error:  # noqa: BLE001 子进程已退出
+                    pass
+            _proc.kill()
+            psutil.wait_procs([_proc] + _proc.children(recursive=True), timeout=3)
+            _killed = True
+        except Exception:  # noqa: BLE001 psutil 未装或进程已死
             pass
+        if not _killed:
+            try:
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(_p)],
+                    capture_output=True,
+                    timeout=10,
+                )
+            except Exception:  # noqa: BLE001
+                pass
 
     # 等待内核释放端口（最多 5 秒）；仍未释放多为僵尸 socket，继续尝试启动
     for _ in range(10):
