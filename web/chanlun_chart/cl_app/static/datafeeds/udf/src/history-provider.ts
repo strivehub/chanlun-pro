@@ -42,6 +42,7 @@ interface HistoryFullDataResponse extends UdfOkResponse {
   zsd_zss: LineSegment[];
   bcs: TextPoint[];
   mmds: TextPoint[];
+  qian_stages?: QianStage[]; // 乾卦六爻阶段标注（纯提示层，可选）
   price: number; // 最新价格
   update: boolean;
   chart_color?: Map<string, string>;
@@ -82,6 +83,12 @@ interface TextPoint {
   text: string;
 }
 
+// 乾卦六爻阶段标注事件（纯提示层）
+interface QianStage extends TextPoint {
+  yao?: string; // 潜/见/惕/或/飞/亢
+  level?: string; // bi=笔级 / xd=线段级
+}
+
 export interface GetBarsResult {
   bars: Bar[];
   meta: HistoryMetadata;
@@ -94,6 +101,7 @@ export interface GetBarsResult {
   zsd_zss: LineSegment[];
   bcs: TextPoint[];
   mmds: TextPoint[];
+  qian_stages?: QianStage[];
   price: number; // 最新价格
   chart_color?: Map<string, string>;
 }
@@ -330,6 +338,7 @@ export class HistoryProvider {
           zsd_zss: (response as HistoryFullDataResponse).zsd_zss,
           bcs: (response as HistoryFullDataResponse).bcs,
           mmds: (response as HistoryFullDataResponse).mmds,
+          qian_stages: (response as HistoryFullDataResponse).qian_stages,
           price: (response as HistoryFullDataResponse).price,
           chart_color: (response as HistoryFullDataResponse).chart_color,
         });
@@ -454,6 +463,12 @@ export class HistoryProvider {
           obj_res.mmds,
           (response as HistoryFullDataResponse).mmds
         );
+        // 乾卦六爻阶段事件：与文本点位同款追加/去重逻辑
+        obj_res.qian_stages = updateTextPoints(
+          (obj_res.qian_stages || []) as TextPoint[],
+          ((response as HistoryFullDataResponse).qian_stages ||
+            []) as TextPoint[]
+        ) as QianStage[];
         obj_res.price = (response as HistoryFullDataResponse).price;
         obj_res.chart_color = (response as HistoryFullDataResponse).chart_color;
         this.bars_result.set(res_key, obj_res);
@@ -472,6 +487,7 @@ export class HistoryProvider {
       zsd_zss: (response as HistoryFullDataResponse).zsd_zss,
       bcs: (response as HistoryFullDataResponse).bcs,
       mmds: (response as HistoryFullDataResponse).mmds,
+      qian_stages: (response as HistoryFullDataResponse).qian_stages,
       price: (response as HistoryFullDataResponse).price,
       chart_color: (response as HistoryFullDataResponse).chart_color,
     };

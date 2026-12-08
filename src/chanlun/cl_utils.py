@@ -952,6 +952,14 @@ def cl_data_to_tv_chart(
                 }
             )
 
+    # 乾卦六爻阶段标注（纯提示层：笔/线段两级状态机；异常静默为空列表）
+    try:
+        from chanlun.tools.qian_stage import qian_stages
+
+        qian_chart_data = qian_stages(cd, config)
+    except Exception:
+        qian_chart_data = []
+
     fx_data.sort(key=lambda v: v["points"][0]["time"], reverse=False)
     bi_chart_data.sort(key=lambda v: v["points"][0]["time"], reverse=False)
     xd_chart_data.sort(key=lambda v: v["points"][0]["time"], reverse=False)
@@ -978,6 +986,7 @@ def cl_data_to_tv_chart(
         "zsd_zss": zsd_zs_chart_data,
         "bcs": bc_chart_data,
         "mmds": mmd_chart_data,
+        "qian_stages": qian_chart_data,
     }
 
 

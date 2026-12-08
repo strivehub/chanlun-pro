@@ -130,7 +130,46 @@
     </div>
 
     <div class="layui-colla-item">
-      <h2 class="layui-colla-title">六、自定义指标（图表"指标"按钮中可选）</h2>
+      <h2 class="layui-colla-title">六、乾卦六爻周期标注（图表"六爻"按钮，默认关闭）</h2>
+      <div class="layui-colla-content">
+        <blockquote class="layui-elem-quote layui-quote-nm" style="font-size:12px;line-height:1.8;">
+          以《易经》乾卦六爻描述一段多头行情的生命周期：从底部蓄势（潜）到主升（飞）再到盛极而衰（亢）。
+          <b>六爻是"处境"不是"信号"</b>——它把已有的缠论结构（背驰/买卖点/中枢）综合裁决为一个阶段状态，
+          信息量是原始信号的子集，<b>仅用于校准操作姿态（仓位/预期/耐心），不构成任何买卖依据</b>。
+        </blockquote>
+        <table class="doc-table layui-table">
+          <thead><tr><th style="width:120px;">爻（气泡文案）</th><th style="width:210px;">触发条件（本引擎实现口径）</th><th>阶段含义与操作姿态</th></tr></thead>
+          <tbody>
+            <tr><td><b>潜</b>（潜龙勿用·底背驰）</td><td>下跌笔/线段出现<b>底背驰</b></td><td>底部动能衰竭，但尚未转势。"勿用"——只观察不动手，等待右侧确认。</td></tr>
+            <tr><td><b>见</b>（见龙在田·买点确认）</td><td>潜之后出现 <b>1买/2买</b></td><td>底部初现，第一类机会露头。"见龙在田"——可以开始关注、小仓试错。</td></tr>
+            <tr><td><b>惕</b>（终日乾乾·中枢构筑）</td><td>买点确认后形成<b>中枢</b>（第三段重叠完成时确认）</td><td>震荡整理期。"终日乾乾，夕惕若厉"——最磨人的阶段，反复试探支撑，谨慎防守、不追涨。</td></tr>
+            <tr><td><b>或</b>（或跃在渊·突破中枢）</td><td>上涨笔突破中枢上沿（ZG）创新高</td><td>尝试突破，成败未卜。"或跃在渊"——进可攻退可守的关键窗口，跃过去成龙，跌回去归渊。</td></tr>
+            <tr><td><b>飞</b>（飞龙在天·3买确认）</td><td><b>3买</b>确认（突破后回调不回中枢）</td><td>主升浪启动。"飞龙在天"——趋势确立后的收获阶段（也是持股而非新追高阶段）。</td></tr>
+            <tr><td><b>亢</b>（亢龙有悔·顶背驰/3卖兜底）</td><td>惕/或/飞阶段出现<b>上涨顶背驰</b>，或 <b>3卖</b>兜底</td><td>盛极而衰的警报。"亢龙有悔"——动能衰竭即刻闭周期，减仓防守，此后重新从"潜"判定。</td></tr>
+          </tbody>
+        </table>
+        <h3 style="font-size:14px;margin:12px 0 6px;">状态机规则</h3>
+        <ul>
+          <li><b>只进不退</b>：潜→见→惕→或→飞 单向推进；唯一允许的降级是 <b>或→惕</b>（"或跃"突破失败跌回中枢上沿）。</li>
+          <li><b>跳爻</b>：潜/见阶段直接出现 3买（V 型强走势），可跳过中间阶段直达"飞"（真实数据中 998 点 V 型反转等即此形态）。</li>
+          <li><b>亢即闭合</b>：亢警报触发后本轮乾周期结束，下一个底背驰重新起"潜"。亢触发仅限 惕/或/飞 成熟阶段——底部（潜/见）的反弹失败 3卖 属"未入乾境"，不发警报以免熊市噪音。</li>
+          <li><b>两级独立</b>：笔（bi）级与线段（xd）级各自运行一套状态机，互不干扰；笔级看小周期，段级看大周期。</li>
+        </ul>
+        <h3 style="font-size:14px;margin:12px 0 6px;">显示方式</h3>
+        <ul>
+          <li><b>默认关闭</b>：点击图表顶部"六爻"按钮开启/关闭（状态记忆在本地）。</li>
+          <li><b>复用背驰气泡</b>：六爻事件并入背驰椭圆气泡通道——同一根K线上已有背驰/节气气泡时，六爻文字<b>并入同一气泡</b>显示；否则单独挂一个同款气泡。</li>
+          <li><b>文字前缀</b>：<span class="tag-code">笔·潜龙勿用·底背驰</span> 中"笔"表示笔级事件，<span class="tag-code">段·</span> 表示线段级事件。</li>
+          <li><b>不限周期</b>：任何K线周期均可用（分钟/日/周/月）。</li>
+        </ul>
+        <p style="color:#999;font-size:12px;">
+          定位声明：本标注为<b>纯提示层</b>——不进入任何交易触发逻辑、不进入 AI 决策链，仅为看盘提供"行情处于人生哪一阶段"的易经视角参照。
+        </p>
+      </div>
+    </div>
+
+    <div class="layui-colla-item">
+      <h2 class="layui-colla-title">七、自定义指标（图表"指标"按钮中可选）</h2>
       <div class="layui-colla-content">
         <table class="doc-table layui-table">
           <thead><tr><th style="width:170px;">指标</th><th>说明</th></tr></thead>
@@ -160,7 +199,7 @@
     </div>
 
     <div class="layui-colla-item">
-      <h2 class="layui-colla-title">七、内置策略（回测可选）</h2>
+      <h2 class="layui-colla-title">八、内置策略（回测可选）</h2>
       <div class="layui-colla-content">
         <table class="doc-table layui-table">
           <thead><tr><th style="width:250px;">策略（strategy 包内文件）</th><th>说明</th></tr></thead>
@@ -187,7 +226,7 @@
     </div>
 
     <div class="layui-colla-item">
-      <h2 class="layui-colla-title">八、回测说明</h2>
+      <h2 class="layui-colla-title">九、回测说明</h2>
       <div class="layui-colla-content">
         <ul>
           <li><b>数据无未来函数</b>：回测逐K线"前缀"喂数据（每根K线时点只能看到历史），缠论结构逐前缀重算，不存在未来数据泄露。</li>
@@ -204,7 +243,7 @@
     </div>
 
     <div class="layui-colla-item">
-      <h2 class="layui-colla-title">九、常用操作提示</h2>
+      <h2 class="layui-colla-title">十、常用操作提示</h2>
       <div class="layui-colla-content">
         <ul>
           <li>图表顶部按钮：<b>重新加载数据</b> / <b>隐藏标记</b>（临时隐藏买卖点等标记）/ <b>删除标记</b>（删除服务器保存的标记）/ <b>AI预测</b> 系列。</li>
@@ -216,7 +255,7 @@
     </div>
 
     <div class="layui-colla-item">
-      <h2 class="layui-colla-title">十、K线上方的监控提醒小圆点</h2>
+      <h2 class="layui-colla-title">十一、K线上方的监控提醒小圆点</h2>
       <div class="layui-colla-content">
         <table class="doc-table layui-table">
           <thead><tr><th style="width:120px;">圆点颜色</th><th style="width:180px;">名称</th><th>含义</th></tr></thead>

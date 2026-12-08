@@ -188,6 +188,11 @@ var ZiXuan = (function () {
       if (!cls) return;
       var width = Math.ceil(widths[field]) + 16;
       if (field === "code") codeWidth = width;
+      if (field === "memo" && codeWidth) {
+        // 备注列：内容宽度自适应，但上限不超过标的列宽
+        // （两行预览已截断，点击整格弹大窗查看/编辑全部，无需整列展开）
+        width = Math.min(width, codeWidth);
+      }
       rules.push(
         ".zx-stocks-table ." + cls + "{width:" + width + "px !important;}"
       );

@@ -221,6 +221,7 @@
                         zsd_zss: response.zsd_zss,
                         bcs: response.bcs,
                         mmds: response.mmds,
+                        qian_stages: response.qian_stages,
                         price: response.price,
                         chart_color: response.chart_color,
                     });
@@ -305,6 +306,9 @@
                     obj_res.zsd_zss = updateLineSegments(obj_res.zsd_zss, response.zsd_zss);
                     obj_res.bcs = updateTextPoints(obj_res.bcs, response.bcs);
                     obj_res.mmds = updateTextPoints(obj_res.mmds, response.mmds);
+                    // 乾卦六爻阶段事件：与文本点位同款追加/去重逻辑
+                    obj_res.qian_stages = updateTextPoints((obj_res.qian_stages || []), (response.qian_stages ||
+                        []));
                     obj_res.price = response.price;
                     obj_res.chart_color = response.chart_color;
                     this.bars_result.set(res_key, obj_res);
@@ -322,6 +326,7 @@
                 zsd_zss: response.zsd_zss,
                 bcs: response.bcs,
                 mmds: response.mmds,
+                qian_stages: response.qian_stages,
                 price: response.price,
                 chart_color: response.chart_color,
             };

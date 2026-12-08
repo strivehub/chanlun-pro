@@ -397,6 +397,26 @@ class ChartManager {
         manager.debouncedDrawChanlun();
       });
       syncJieqiBtn();
+      // 乾卦六爻开关（默认关闭）：笔/线段两级六爻阶段切换点以气泡标注K线上方；
+      // 同K线有背驰/节气气泡 → 六爻文字并入同一气泡；不限周期
+      var buttonQian = global_widget.createButton();
+      var syncQianBtn = function () {
+        var enabled = Utils.get_local_data(Charts.QIAN_ENABLED_KEY) === "1";
+        buttonQian.textContent = enabled ? "六爻 ✓" : "六爻";
+        buttonQian.style.opacity = enabled ? "1" : "";
+      };
+      buttonQian.addEventListener("click", function () {
+        var enabled =
+          Utils.get_local_data(Charts.QIAN_ENABLED_KEY) === "1";
+        Utils.set_local_data(
+          Charts.QIAN_ENABLED_KEY,
+          enabled ? "0" : "1"
+        );
+        syncQianBtn();
+        manager.clear_draw_chanlun();
+        manager.debouncedDrawChanlun();
+      });
+      syncQianBtn();
       var buttonLoadAiPredict = global_widget.createButton();
       buttonLoadAiPredict.textContent = "显示AI预测";
       buttonLoadAiPredict.addEventListener("click", function () {
@@ -910,6 +930,12 @@ class ChartManager {
       this._mergeJieqiIntoBcs(overlayBcs, barsResult);
     }
 
+    // 乾卦六爻阶段标注（打开开关，不限周期）：
+    // 笔/线段两级阶段切换事件并入气泡列表，同K线多信号并入同一气泡
+    if (this._qianWanted() && barsResult.qian_stages) {
+      this._mergeQianIntoBcs(overlayBcs, barsResult.qian_stages);
+    }
+
     // 绘制买卖点
     // 待确认（未定型线）"?"号改走 DOM 覆盖层（底色方框+问号发光呼吸），
     // 已确认买卖点仍用 TV arrow shape；overlay 项仍登记进 mmds 供悬浮提示
@@ -958,6 +984,38 @@ class ChartManager {
     if (this.clOverlay) {
       this.clOverlay.render(overlayBcs, overlayMmds);
     }
+  }
+
+  // ===================== 乾卦六爻阶段标注（不限周期） =====================
+  // 纯提示层：笔(bi)/线段(xd)两级六爻阶段切换事件并入气泡通道；
+  // 同K线已有气泡（背驰/节气/六爻）→ 文字并入同一气泡显示
+  _qianWanted() {
+    return Utils.get_local_data(Charts.QIAN_ENABLED_KEY) === "1";
+  }
+
+  // 将乾卦六爻阶段事件并入气泡列表（同K线多信号并入同一气泡）
+  _mergeQianIntoBcs(overlayBcs, qianStages) {
+    if (!Array.isArray(qianStages)) return;
+    qianStages.forEach((st) => {
+      if (!st || !st.points || !st.points.time) return;
+      const levelName = st.level === "bi" ? "笔" : st.level === "xd" ? "段" : "";
+      const text = `${levelName}·${st.text || st.yao || ""}`;
+      const existed = overlayBcs.find((item) => item.time === st.points.time);
+      if (existed) {
+        existed.text = existed.text ? `${existed.text} ${text}` : text;
+      } else {
+        overlayBcs.push({
+          key: JSON.stringify({
+            qian: st.points.time,
+            level: st.level,
+            yao: st.yao,
+          }),
+          time: st.points.time,
+          price: st.points.price,
+          text,
+        });
+      }
+    });
   }
 
   // ===================== 24节气标注（仅日线） =====================
@@ -1118,6 +1176,9 @@ var Charts = (function () {
   return {
     // 24节气开关的 localStorage 持久化 key
     JIEQI_ENABLED_KEY: "cl_jieqi_enabled",
+
+    // 乾卦六爻开关的 localStorage 持久化 key（默认关闭）
+    QIAN_ENABLED_KEY: "cl_qian_enabled",
 
     // 图表展示
     show_tv_chart: function (id) {

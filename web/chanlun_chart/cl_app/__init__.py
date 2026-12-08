@@ -701,6 +701,7 @@ def create_app(test_config=None):
             _zsd_zss = cl_chart_data["zsd_zss"][-5:]
             _bcs = cl_chart_data["bcs"][-5:]
             _mmds = cl_chart_data["mmds"][-5:]
+            _qian = (cl_chart_data.get("qian_stages") or [])[-5:]
         else:
             _t = cl_chart_data["t"]
             _c = cl_chart_data["c"]
@@ -717,6 +718,7 @@ def create_app(test_config=None):
             _zsd_zss = cl_chart_data["zsd_zss"]
             _bcs = cl_chart_data["bcs"]
             _mmds = cl_chart_data["mmds"]
+            _qian = cl_chart_data.get("qian_stages") or []
             __set_symbol_no_data(_symbol_res_old_k_time_key, False)
 
         info = {
@@ -736,6 +738,7 @@ def create_app(test_config=None):
             "zsd_zss": _zsd_zss,
             "bcs": _bcs,
             "mmds": _mmds,
+            "qian_stages": _qian,
             "price": klines.iloc[-1]["close"] if len(klines) > 0 else 0,
             "update": (
                 False if firstDataRequest == "true" else True
