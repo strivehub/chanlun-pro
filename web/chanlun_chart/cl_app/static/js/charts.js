@@ -470,6 +470,10 @@ class ChartManager {
         );
       }
 
+      // 十字线跨图同步（多图布局）：鼠标在任一图的十字位置，
+      // 以同一时间点在其他图表上绘制贯穿虚线
+      this.setupCrosshairSync();
+
       // 拦截 TV"生成快照"按钮：截图包含 DOM 标注层（背驰/节气/六爻/合率）
       this._setupSnapshotIntercept();
       // widget 就绪后校正开关按钮初始状态（headerReady 时 symbolInterval 可能未就绪）
@@ -533,6 +537,24 @@ class ChartManager {
       return;
     }
     this.showMmdTooltip(hit.mmd, param.point);
+  }
+
+  // 十字线跨图同步（多图布局）：本 TV 库版本无 setCrosshairPosition 等写接口，
+  // 通过 crossHairMoved 事件取源图十字时间，再在目标图上用
+  // getTimeScale().coordinateToTime 二分反演该时间的 x 坐标，
+  // 以 DOM 虚线覆盖层绘制贯穿线（时间对齐，而非同像素对齐——
+  // 双图周期/标的可能不同，同 x 像素不代表同一根K线）
+  setupCrosshairSync() {
+    if (!this.chart || typeof this.chart.crossHairMoved !== "function") {
+      return;
+    }
+    this.chart.crossHairMoved().subscribe(null, (param) => {
+      if (param && param.time != null) {
+        Charts.sync_crosshair_time(this.id, param.time);
+      } else {
+        Charts.hide_crosshair_lines();
+      }
+    });
   }
 
   // 信号悬浮提示格式化
@@ -1399,6 +1421,9 @@ class ChartManager {
 
 var Charts = (function () {
   const managers = {};
+  // 跨图贯穿虚线元素缓存 {chartId: HTMLElement}，避免 mousemove 高频查询 DOM
+  const crosshairLines = {};
+  let crosshairClearBound = false;
 
   return {
     // 24节气开关的 localStorage 持久化 key
@@ -1411,10 +1436,146 @@ var Charts = (function () {
     show_tv_chart: function (id) {
       const chartManager = new ChartManager(id).init();
       managers[id] = chartManager;
+      this._bind_crosshair_clear_on_leave();
       return chartManager.widget;
     },
     get_manager: function (id) {
       return managers[id];
+    },
+
+    // ---------- 十字线跨图同步（多图布局贯穿虚线） ----------
+
+    // 源图十字时间 -> 在其他图表容器上按同一时间绘制虚线
+    sync_crosshair_time: function (sourceId, time) {
+      const ids = Object.keys(managers);
+      if (ids.length < 2) return;
+      for (let i = 0; i < ids.length; i++) {
+        if (ids[i] === sourceId) continue;
+        const m = managers[ids[i]];
+        let x = null;
+        try {
+          if (m && m.chart) x = this._time_to_x(m.chart, time);
+        } catch (e) {
+          x = null;
+        }
+        if (x == null) {
+          this._hide_crosshair_line(ids[i]);
+        } else {
+          this._show_crosshair_line(ids[i], x);
+        }
+      }
+    },
+
+    // 二分反演：目标图上时间 -> x 像素。
+    // coordinateToTime(x) 随 x 单调不减；先粗采样定位包含 time 的区间，
+    // 再二分细化；目标图可见数据不含该时间则返回 null（不画线）
+    _time_to_x: function (chart, time) {
+      const ts =
+        chart && typeof chart.getTimeScale === "function"
+          ? chart.getTimeScale()
+          : null;
+      if (!ts || typeof ts.coordinateToTime !== "function") return null;
+      const width = Math.floor(ts.width());
+      if (!(width > 0)) return null;
+      const tAt = (x) => {
+        try {
+          const t = ts.coordinateToTime(x);
+          return typeof t === "number" ? t : null;
+        } catch (e) {
+          return null;
+        }
+      };
+      // 粗采样：48 段定位夹住 time 的相邻两点
+      const STEPS = 48;
+      let prevX = null;
+      let prevT = null;
+      for (let s = 0; s <= STEPS; s++) {
+        const x = Math.round((width * s) / STEPS);
+        const t = tAt(x);
+        if (t != null) {
+          if (t >= time) {
+            if (prevT != null) {
+              // 在 (prevX, x] 区间二分细化
+              return this._bisect_time(tAt, prevT, prevX, t, x, time);
+            }
+            // 采样起点即超过目标时间：目标在可见数据左侧之外
+            return null;
+          }
+          prevX = x;
+          prevT = t;
+        }
+      }
+      // 全部采样点均小于目标时间：目标在可见数据右侧之外
+      return null;
+    },
+
+    // 在已知 t1 < time <= t2 的区间 [x1, x2] 内二分求 x
+    _bisect_time: function (tAt, t1, x1, t2, x2, time) {
+      let lo = x1;
+      let hi = x2;
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        const tm = tAt(mid);
+        if (tm == null) {
+          // 中点无数据（理论上不应发生，防御）：向左收缩
+          hi = mid;
+          continue;
+        }
+        if (tm < time) {
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      return hi;
+    },
+
+    // 在指定图表容器上显示贯穿虚线（x 为图内像素坐标）
+    _show_crosshair_line: function (id, x) {
+      const host = document.getElementById("tv_chart_container_" + id);
+      if (!host) return;
+      let line = crosshairLines[id];
+      if (!line || !line.isConnected) {
+        line = document.createElement("div");
+        line.className = "crosshair-sync-line";
+        line.style.cssText =
+          "position:absolute;top:0;bottom:0;width:0;" +
+          "border-left:1px dashed rgba(150,155,165,0.75);" +
+          "pointer-events:none;z-index:900;display:none;";
+        if (getComputedStyle(host).position === "static") {
+          host.style.position = "relative";
+        }
+        host.appendChild(line);
+        crosshairLines[id] = line;
+      }
+      line.style.left = x + "px";
+      line.style.display = "block";
+    },
+
+    // 隐藏指定图表的贯穿虚线
+    _hide_crosshair_line: function (id) {
+      const line = crosshairLines[id];
+      if (line && line.style.display !== "none") {
+        line.style.display = "none";
+      }
+    },
+
+    // 隐藏所有贯穿虚线
+    hide_crosshair_lines: function () {
+      const ids = Object.keys(crosshairLines);
+      for (let i = 0; i < ids.length; i++) {
+        this._hide_crosshair_line(ids[i]);
+      }
+    },
+
+    // 鼠标移出图表区域（回到父页面元素上）时清除贯穿虚线：
+    // crossHairMoved 只在图内触发，离开无事件，需在父文档兜底
+    _bind_crosshair_clear_on_leave: function () {
+      if (crosshairClearBound) return;
+      crosshairClearBound = true;
+      document.addEventListener("mousemove", () => {
+        this.hide_crosshair_lines();
+      });
     },
   };
 })();
