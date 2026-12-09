@@ -87,12 +87,18 @@ class ExchangeTDX(Exchange):
             "1m": "1m",
         }
 
-    def all_stocks(self):
+    def all_stocks(self, _retry: int = 0):
         """
         使用 通达信的方式获取所有股票代码
+        _retry: 内部参数，连接失败重试计数（防 TDX 不可达时无限递归——
+        健康检查/get_exchange 的兜底切换需要本调用能失败返回）
         """
         if len(self.g_all_stocks) > 0:
             return self.g_all_stocks
+        if _retry >= 3:
+            raise TdxConnectionError(
+                "通达信连续 %d 次连接失败，放弃获取股票列表（检查网络/代理）" % _retry
+            )
 
         __all_stocks = []
         __codes = []
@@ -151,7 +157,7 @@ class ExchangeTDX(Exchange):
         except TdxConnectionError:
             print("连接失败，重新选择最优服务器")
             self.reset_tdx_ip()
-            return self.all_stocks()
+            return self.all_stocks(_retry=_retry + 1)
 
         # 添加北京A股的股票
         for _c, _n in tdx_codes_by_bj.items():

@@ -84,6 +84,7 @@ class ExchangeBaostock(Exchange):
         start_date: str = None,
         end_date: str = None,
         args=None,
+        _retry: int = 0,
     ) -> pd.DataFrame | None:
         """
         获取 Kline 线
@@ -92,6 +93,8 @@ class ExchangeBaostock(Exchange):
         :param start_date:
         :param end_date:
         :param args:
+        :param _retry: 内部参数，会话失效重登重试计数（防 baostock 不可达时无限递归——
+            健康检查/get_exchange 的兜底切换需要本调用能失败返回）
         :return:
         """
         if args is None:
@@ -140,8 +143,13 @@ class ExchangeBaostock(Exchange):
             adjustflag=fq_map[args["fq"]],
         )
         if rs.error_code in ["10001001", "10002007"]:
+            if _retry >= 3:
+                print(
+                    f"baostock 连续 {_retry} 次重新登录后仍会话失效，放弃获取（检查网络/代理）"
+                )
+                return None
             bs.login()
-            return self.klines(code, frequency, start_date, end_date, args)
+            return self.klines(code, frequency, start_date, end_date, args, _retry + 1)
         if rs.error_code != "0":
             print("query_history_k_data_plus respond error_code:" + rs.error_code)
             print("query_history_k_data_plus respond  error_msg:" + rs.error_msg)
