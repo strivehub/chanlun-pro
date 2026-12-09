@@ -273,6 +273,13 @@ var Utils = (function () {
                 $("#chart_container")
                   .removeClass("layui-col-xs12 layui-col-sm12 layui-col-md12")
                   .addClass("layui-col-xs10 layui-col-sm10 layui-col-md10");
+                // 展开后重调自选表格布局：收起期间若发生过重渲染，
+                // 高度/列宽样式可能残留 0 值，此处重算恢复
+                setTimeout(function () {
+                  if (window.ZiXuan && ZiXuan.refresh_zx_layout) {
+                    ZiXuan.refresh_zx_layout();
+                  }
+                }, 50);
               }
             } else if (type === "ths_bar") {
               toggle_ths_bar();

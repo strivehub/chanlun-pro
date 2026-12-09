@@ -125,6 +125,10 @@ var ZiXuan = (function () {
       '.layui-table-view[lay-table-id="table_zixuan_list"]'
     );
     if (!view) return;
+    // 隐藏状态守卫：右侧栏收起（display:none）期间渲染宽度为 0，
+    // 此时测量/写入样式会把布局锁死为 0，展开后表格不可见（须重选分组才恢复）。
+    // 隐藏期间跳过，保留上次可见时的正确样式。
+    if (!view.getBoundingClientRect().width) return;
 
     var widths = {};
     var headerCells = view.querySelectorAll(
@@ -218,6 +222,8 @@ var ZiXuan = (function () {
       '.layui-table-view[lay-table-id="table_zixuan_list"]'
     );
     if (!view) return;
+    // 隐藏状态守卫：同 adjust_zx_col_widths（隐藏期间行高/表头高均为 0）
+    if (!view.getBoundingClientRect().width) return;
 
     var box = view.querySelector(".layui-table-box");
     var main = view.querySelector(".layui-table-body.layui-table-main");
@@ -273,6 +279,11 @@ var ZiXuan = (function () {
   }
 
   return {
+    // 展开右侧栏后重调自选表格布局（守卫保证隐藏态下调用为无害 no-op）
+    refresh_zx_layout: function () {
+      adjust_zx_col_widths();
+      adjust_zx_table_height();
+    },
     render_zixuan_opts: function () {
       $.ajax({
         type: "GET",
@@ -586,6 +597,38 @@ var ZiXuan = (function () {
                   },
                 });
               }
+              // "全部"聚合视图：备注只读（可查看内容与历史分析，不可编辑/AI分析/保存）
+              if (ZiXuan.zx_group === "全部") {
+                var readonlyMemo = String(memo || "")
+                  .replace(/&/g, "&amp;")
+                  .replace(/</g, "&lt;")
+                  .replace(/>/g, "&gt;");
+                layer.open({
+                  type: 1,
+                  title: "备注（只读） - " + sname + " (" + code + ")",
+                  area: [areaW + "px", areaH + "px"],
+                  content:
+                    '<div style="display:flex;flex-direction:column;height:100%;box-sizing:border-box;padding:14px;">' +
+                    '<div class="layui-font-12 layui-font-gray" style="margin-bottom:8px;">"全部"为聚合视图，备注只读；编辑备注或发起 AI 分析请到具体分组。</div>' +
+                    '<pre style="flex:1;overflow:auto;margin:0;padding:10px;border:1px solid #d2d2d2;border-radius:4px;font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-word;">' +
+                    (readonlyMemo ||
+                      '<span style="color:#999;">（暂无备注）</span>') +
+                    "</pre>" +
+                    '<div style="padding-top:10px;text-align:right;">' +
+                    ' <button type="button" class="layui-btn layui-btn-primary zx-memo-ro-history">历史分析</button>' +
+                    ' <button type="button" class="layui-btn zx-memo-ro-close">关闭</button>' +
+                    "</div></div>",
+                  success: function (layero) {
+                    layero.find(".zx-memo-ro-history").click(function () {
+                      openMemoAiHistory();
+                    });
+                    layero.find(".zx-memo-ro-close").click(function () {
+                      layer.closeAll("page");
+                    });
+                  },
+                });
+                return;
+              }
               layer.open({
                 type: 1,
                 title: "编辑备注 - " + sname + " (" + code + ")",
@@ -859,6 +902,7 @@ var ZiXuan = (function () {
               if (col.key === "memo" && col.editable) {
                 // 备注列：静态数据 + 点击整格弹出大窗编辑；
                 // 列格预览最多两行（-webkit-line-clamp），保证止损/触发价等关键字段可见
+                // "全部"聚合视图下备注只读（点击仅查看，不可编辑/分析）
                 var memo = d.memo || "";
                 var escaped = String(memo)
                   .replace(/&/g, "&amp;")
@@ -867,7 +911,9 @@ var ZiXuan = (function () {
                   .replace(/"/g, "&quot;");
                 var view = escaped
                   ? '<span class="zx-memo-view">' + escaped + "</span>"
-                  : '<span class="layui-font-12 layui-font-gray">＋备注</span>';
+                  : isAll
+                    ? '<span class="layui-font-12 layui-font-gray">-</span>'
+                    : '<span class="layui-font-12 layui-font-gray">＋备注</span>';
                 return (
                   '<span class="zx-memo-cell" data-code="' +
                   d.code +
@@ -879,7 +925,9 @@ var ZiXuan = (function () {
                   (d.memo_created || "") +
                   '" data-memo-updated="' +
                   (d.memo_updated || "") +
-                  '" title="点击编辑备注">' +
+                  '" title="' +
+                  (isAll ? "点击查看备注（全部视图只读）" : "点击编辑备注") +
+                  '">' +
                   view +
                   "</span>"
                 );
