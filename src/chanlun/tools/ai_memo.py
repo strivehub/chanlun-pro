@@ -9,8 +9,11 @@
   ② 实际差距对账：落库记录（LLM 末尾 JSON 决策块为结构化锚点）由定时任务
      用日线 K 线对账：止损打穿 → invalid / 目标达到 → hit，
      60 天仍未分胜负 → undecided 定格，写回 verified/verify_result。
-- 级联擦除：用户删除自选标的时，该 (market, zx_group, code) 的全部
-  备注分析记录一并删除（见 zixuan.del_stock 调用 delete_memo_analyses）。
+- 级联擦除：用户删除自选标的且该标的不再属于任何分组时，该 (market, code)
+  的全部备注分析记录一并删除（见 zixuan.del_stock 调用
+  delete_memo_all_group_analyses）。
+- 跨组共享：备注与 AI 分析记录按标的同步/共享——历史查询与自增强注入
+  忽略 zx_group（备注保存时由 zixuan.memo_stock 全组同步写入）。
 """
 
 import datetime
@@ -202,7 +205,7 @@ class AIMemoAnalyse:
         return AIAnalyse(self.market).prompt(cd=cd)
 
     def _history_prompt(self, code: str, group_name: str) -> str:
-        """自增强第①层：最近 N 条历史分析 + 对账结论注入"""
+        """自增强第①层：最近 N 条历史分析 + 对账结论注入（按标的跨组共享，忽略 zx_group）"""
         from chanlun.db import TableByAIMemoAnalyse, db
 
         res = ""
@@ -212,7 +215,6 @@ class AIMemoAnalyse:
                     session.query(TableByAIMemoAnalyse)
                     .filter(
                         TableByAIMemoAnalyse.market == self.market,
-                        TableByAIMemoAnalyse.zx_group == group_name,
                         TableByAIMemoAnalyse.stock_code == code,
                     )
                     .order_by(TableByAIMemoAnalyse.dt.desc())
@@ -349,7 +351,7 @@ class AIMemoAnalyse:
     def memo_history(
         self, code: str, group_name: str, limit: int = 20
     ) -> list[dict]:
-        """该 (market, zx_group, code) 的历史分析记录（前端历史弹窗用）"""
+        """该标的的历史分析记录（前端历史弹窗用；按标的跨组共享，忽略 zx_group）"""
         from chanlun.db import TableByAIMemoAnalyse, db
 
         with db.Session() as session:
@@ -357,7 +359,6 @@ class AIMemoAnalyse:
                 session.query(TableByAIMemoAnalyse)
                 .filter(
                     TableByAIMemoAnalyse.market == self.market,
-                    TableByAIMemoAnalyse.zx_group == group_name,
                     TableByAIMemoAnalyse.stock_code == code,
                 )
                 .order_by(TableByAIMemoAnalyse.dt.desc())
@@ -456,6 +457,27 @@ def delete_memo_analyses(market: str, zx_group: str, code: str) -> int:
             .filter(
                 TableByAIMemoAnalyse.market == market,
                 TableByAIMemoAnalyse.zx_group == zx_group,
+                TableByAIMemoAnalyse.stock_code == code,
+            )
+            .delete()
+        )
+        session.commit()
+    return deleted
+
+
+def delete_memo_all_group_analyses(market: str, code: str) -> int:
+    """
+    全组擦除：标的不再属于任何分组时，清掉该 (market, code) 的全部备注分析记录
+    （含历史组名下的记录——AI 分析跨组共享后，隐私擦除须按标的整清）。
+    返回删除条数。
+    """
+    from chanlun.db import TableByAIMemoAnalyse, db
+
+    with db.Session() as session:
+        deleted = (
+            session.query(TableByAIMemoAnalyse)
+            .filter(
+                TableByAIMemoAnalyse.market == market,
                 TableByAIMemoAnalyse.stock_code == code,
             )
             .delete()

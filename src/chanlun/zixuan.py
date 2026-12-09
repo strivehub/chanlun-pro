@@ -207,13 +207,17 @@ class ZiXuan:
         if zx_group == ZX_GROUP_ALL:
             return False
         db.zx_del_group_stock(self.market_type, zx_group, code)
-        # 级联擦除：删标的后该标的的全部备注 AI 分析记录（含自增强历史）一并删除
-        try:
-            from chanlun.tools.ai_memo import delete_memo_analyses
+        # 级联擦除：删标的后该标的的全部备注 AI 分析记录（含自增强历史）一并删除。
+        # 但若该标的仍存在于其他分组，AI 分析记录跨组共享（查询按 code 不分组），
+        # 保留记录避免影响其他分组的历史查看；仅当标的不再属于任何分组时才擦除。
+        rest_groups = [_g["zx_name"] for _g in self.query_code_zx_names(code)]
+        if not rest_groups:
+            try:
+                from chanlun.tools.ai_memo import delete_memo_all_group_analyses
 
-            delete_memo_analyses(self.market_type, zx_group, code)
-        except Exception as e:  # noqa: BLE001
-            fun.get_logger().error(f"删除备注AI分析记录失败 {code}：{e}")
+                delete_memo_all_group_analyses(self.market_type, code)
+            except Exception as e:  # noqa: BLE001
+                fun.get_logger().error(f"删除备注AI分析记录失败 {code}：{e}")
         return True
 
     def color_stock(self, zx_group, code, color):
@@ -236,17 +240,16 @@ class ZiXuan:
 
     def memo_stock(self, zx_group, code, memo):
         """
-        修改指定代码的备注；虚拟分组"全部"下保存时，
-        将备注写入该代码实际所在的各个分组
+        修改指定代码的备注；备注全组同步：无论在哪个分组（含虚拟分组"全部"）
+        保存备注，均写入该代码实际所在的各个分组，保持各分组备注一致
         """
-        if zx_group == ZX_GROUP_ALL:
-            groups = [_g["zx_name"] for _g in self.query_code_zx_names(code)]
-            if not groups:
-                return False
-            for _g in groups:
-                db.zx_update_stock_memo(self.market_type, _g, code, memo)
-            return True
-        db.zx_update_stock_memo(self.market_type, zx_group, code, memo)
+        groups = [_g["zx_name"] for _g in self.query_code_zx_names(code)]
+        if zx_group != ZX_GROUP_ALL and zx_group not in groups:
+            groups.append(zx_group)
+        if not groups:
+            return False
+        for _g in groups:
+            db.zx_update_stock_memo(self.market_type, _g, code, memo)
         return True
 
     def sort_top_stock(self, zx_group, code):
@@ -269,11 +272,22 @@ class ZiXuan:
 
     def clear_zx_stocks(self, zx_group):
         """
-        清空自选组内的股票
+        清空自选组内的股票；清空后不再属于任何分组的标的，
+        其备注 AI 分析记录一并擦除（跨组共享记录须按标的整清）
         """
         if zx_group == ZX_GROUP_ALL:
             return False
+        codes = [_s["code"] for _s in self.zx_stocks(zx_group)]
         db.zx_clear_by_group(self.market_type, zx_group)
+        try:
+            from chanlun.tools.ai_memo import delete_memo_all_group_analyses
+
+            for code in codes:
+                rest = [_g["zx_name"] for _g in self.query_code_zx_names(code)]
+                if not rest:
+                    delete_memo_all_group_analyses(self.market_type, code)
+        except Exception as e:  # noqa: BLE001
+            fun.get_logger().error(f"清空分组删除备注AI分析记录失败：{e}")
         return True
 
     def query_code_zx_names(self, code):
