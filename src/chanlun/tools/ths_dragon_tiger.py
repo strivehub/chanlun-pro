@@ -5,6 +5,14 @@
 只做事实汇总：净额保留正负号，不把上榜或净买入扩写成推荐。
 """
 
+import copy
+import datetime
+import json
+import os
+import threading
+import time
+
+from chanlun.config import get_data_path
 from chanlun.tools.ths_fuyao import ThsFuyaoError, to_local_code
 
 SOURCE_ENDPOINTS = [
@@ -347,24 +355,156 @@ def build_dragon_tiger_watch(
     }
 
 
-def get_dragon_tiger_watch(client) -> dict:
-    """获取三种龙虎榜并按同一交易日组装看板"""
-    all_data = client.dragon_tiger_list(board_type="all")
-    trade_date = all_data.get("trade_date")
-    if not trade_date:
+_CACHE_LOCK = threading.Lock()
+
+
+def _valid_date(value: str) -> bool:
+    try:
+        datetime.datetime.strptime(value, "%Y-%m-%d")
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def _cache_dir():
+    path = get_data_path() / "json" / "ths_dragon_tiger_watch"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _cache_file(date: str):
+    return _cache_dir() / f"{date}.json"
+
+
+def _read_cache(date: str) -> dict | None:
+    path = _cache_file(date)
+    if not path.is_file():
+        return None
+    try:
+        with path.open("r", encoding="utf-8") as f:
+            payload = json.load(f)
+        data = payload.get("data")
+        if not isinstance(data, dict) or data.get("trade_date") != date:
+            return None
+        cached = copy.deepcopy(data)
+        cached["cache_hit"] = True
+        cached["cached_at_ms"] = payload.get("cached_at_ms")
+        return cached
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _write_cache(data: dict):
+    date = data.get("trade_date")
+    if not date or not _valid_date(date):
+        return
+    payload = {
+        "trade_date": date,
+        "cached_at_ms": int(time.time() * 1000),
+        "data": data,
+    }
+    path = _cache_file(date)
+    tmp = path.with_suffix(".json.tmp")
+    try:
+        with _CACHE_LOCK:
+            with tmp.open("w", encoding="utf-8") as f:
+                json.dump(payload, f, ensure_ascii=False)
+            os.replace(tmp, path)
+    except (OSError, TypeError, ValueError):
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _latest_cached_date() -> str:
+    try:
+        dates = [
+            path.stem
+            for path in _cache_dir().glob("*.json")
+            if _valid_date(path.stem)
+        ]
+    except OSError:
+        return ""
+    return max(dates) if dates else ""
+
+
+def get_latest_all_data(client) -> dict:
+    """获取最近交易日的全榜数据；接口默认日期可能滞后一个交易日"""
+    try:
+        latest_date = client.latest_trade_date()
+    except ThsFuyaoError:
+        latest_date = ""
+    if latest_date:
+        try:
+            latest = client.dragon_tiger_list(board_type="all", date=latest_date)
+            if latest.get("stock_items"):
+                return latest
+        except ThsFuyaoError:
+            pass
+    return client.dragon_tiger_list(board_type="all")
+
+
+def get_dragon_tiger_watch(
+    client,
+    date: str | None = None,
+    refresh: bool = False,
+) -> dict:
+    """获取指定交易日的龙虎榜看板；优先读本地缓存，缺失时联网并落盘"""
+    target_date = (date or "").strip()
+    if date and not _valid_date(target_date):
+        raise ThsFuyaoError(1002, f"日期格式错误，应为 YYYY-MM-DD：{date}")
+
+    if not target_date:
+        try:
+            target_date = client.latest_trade_date()
+        except ThsFuyaoError:
+            target_date = ""
+        target_date = target_date or _latest_cached_date()
+    if not target_date:
         raise ThsFuyaoError(3002, "龙虎榜暂无可用交易日")
 
-    try:
-        org_data = client.dragon_tiger_list(board_type="org", date=trade_date)
-    except ThsFuyaoError as e:
-        org_data = {"trade_date": trade_date, "warnings": [e.message]}
-    try:
-        hot_data = client.dragon_tiger_list(board_type="hot_money", date=trade_date)
-    except ThsFuyaoError as e:
-        hot_data = {"trade_date": trade_date, "warnings": [e.message]}
+    cached = _read_cache(target_date)
+    if cached is not None and not refresh:
+        return cached
 
-    data = build_dragon_tiger_watch(all_data, org_data, hot_data)
-    for source in (org_data, hot_data):
-        for warning in source.get("warnings") or []:
-            data["warnings"].append(warning)
-    return data
+    try:
+        all_data = client.dragon_tiger_list(
+            board_type="all", date=target_date
+        )
+        if not all_data.get("stock_items") and not date:
+            all_data = client.dragon_tiger_list(board_type="all")
+
+        trade_date = all_data.get("trade_date") or target_date
+        if not all_data.get("stock_items"):
+            raise ThsFuyaoError(3002, f"{trade_date} 暂无龙虎榜股票数据")
+
+        try:
+            org_data = client.dragon_tiger_list(
+                board_type="org", date=trade_date
+            )
+        except ThsFuyaoError as e:
+            org_data = {"trade_date": trade_date, "warnings": [e.message]}
+        try:
+            hot_data = client.dragon_tiger_list(
+                board_type="hot_money", date=trade_date
+            )
+        except ThsFuyaoError as e:
+            hot_data = {"trade_date": trade_date, "warnings": [e.message]}
+
+        data = build_dragon_tiger_watch(all_data, org_data, hot_data)
+        for source in (org_data, hot_data):
+            for warning in source.get("warnings") or []:
+                data["warnings"].append(warning)
+        data["cache_hit"] = False
+        data["cached_at_ms"] = int(time.time() * 1000)
+        _write_cache(data)
+        return data
+    except ThsFuyaoError as e:
+        if cached is not None:
+            stale = copy.deepcopy(cached)
+            stale.setdefault("warnings", []).append(
+                f"在线刷新失败，已使用本地缓存：{e.message}"
+            )
+            return stale
+        raise

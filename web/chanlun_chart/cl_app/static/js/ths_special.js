@@ -54,6 +54,7 @@ var ThsSpecial = (function () {
         type: "GET",
         url: API + "/" + action,
         data: params || {},
+        cache: false,
         dataType: "json",
         success: function (res) {
           if (res && res.ok) {
@@ -3385,7 +3386,8 @@ var ThsSpecial = (function () {
   // ------------------------------------------------------------------
   // 龙虎榜机构与游资观察
   // ------------------------------------------------------------------
-  var dtw_state = { data: null, tab: "all", sort: "net" };
+  var dtw_state = { data: null, tab: "all", sort: "net", date: "" };
+  var dtw_load_seq = 0;
 
   function dtw_palette() {
     if (is_dark_theme()) {
@@ -3770,6 +3772,58 @@ var ThsSpecial = (function () {
     );
   }
 
+  function dtw_load_watch(date, refresh) {
+    var seq = ++dtw_load_seq;
+    var params = {};
+    if (date) {
+      params.date = date;
+    }
+    if (refresh) {
+      params.refresh = 1;
+    }
+    $("#dtw-body").html(
+      loading_html(
+        refresh
+          ? "正在联网刷新龙虎榜并写入本地缓存..."
+          : "正在读取龙虎榜交易日数据...",
+      ),
+    );
+    $("#dtw-hero-date").text(
+      "交易日 " + (date || "--") + (refresh ? " · 联网刷新中" : " · 读取中"),
+    );
+
+    return request("dragon_tiger_watch", params)
+      .then(function (data) {
+        if (seq !== dtw_load_seq) {
+          return;
+        }
+        dtw_state.data = data;
+        dtw_state.tab = "all";
+        dtw_state.sort = "net";
+        dtw_state.date = data.trade_date || date || "";
+        $("#dtw-date").val(dtw_state.date);
+        $("#dtw-hero-date").text(
+          "交易日 " +
+            (dtw_state.date || "--") +
+            (data.cache_hit ? " · 本地缓存" : " · 在线更新"),
+        );
+        render_dragon_tiger_watch(data);
+      })
+      .catch(function (err) {
+        if (seq !== dtw_load_seq) {
+          return;
+        }
+        $("#dtw-body").html(
+          '<div class="ths-empty ths-error">' +
+            esc(err.message || "龙虎榜数据获取失败") +
+            "</div>",
+        );
+        $("#dtw-hero-date").text(
+          "交易日 " + (date || "--") + " · 读取失败",
+        );
+      });
+  }
+
   function render_dragon_tiger_watch(data) {
     var warnings = (data.warnings || [])
       .map(function (warning) {
@@ -3863,15 +3917,21 @@ var ThsSpecial = (function () {
   }
 
   function open_dragon_tiger_watch() {
-    dtw_state = { data: null, tab: "all", sort: "net" };
+    dtw_state = { data: null, tab: "all", sort: "net", date: "" };
     var html =
       '<div class="ths-dtw" id="ths-dtw-body">' +
       '<div class="dtw-hero"><div><div class="dtw-kicker">DRAGON-TIGER CAPITAL FLOW</div>' +
       "<h2>机构与游资资金观察</h2>" +
       '<p>以左右分流的资金条阅读净流入与净流出，并在机构榜、游资榜和席位视角间联动。</p></div>' +
-      '<div class="dtw-hero-right"><span class="dtw-badge">真实数据</span><span class="dtw-hero-date" id="dtw-hero-date">交易日 --</span></div></div>' +
+      '<div class="dtw-hero-right"><span class="dtw-badge">真实数据</span>' +
+      '<div class="dtw-datebar">' +
+      '<input type="date" id="dtw-date" class="dtw-date-input" aria-label="选择交易日" title="选择交易日">' +
+      '<button type="button" class="dtw-date-btn" id="dtw-load-date">查看</button>' +
+      '<button type="button" class="dtw-date-btn" id="dtw-refresh-date" title="联网拉取并写入本地缓存">刷新</button>' +
+      '</div>' +
+      '<span class="dtw-hero-date" id="dtw-hero-date">交易日 --</span></div></div>' +
       '<div id="dtw-body">' +
-      loading_html("正在获取龙虎榜全部/机构/游资数据...") +
+      loading_html("正在读取龙虎榜交易日数据...") +
       "</div></div>";
     open_layer(
       "同花顺 · 龙虎榜机构与游资观察",
@@ -3880,21 +3940,18 @@ var ThsSpecial = (function () {
       900,
     );
 
-    request("dragon_tiger_watch", {})
-      .then(function (data) {
-        dtw_state.data = data;
-        dtw_state.tab = "all";
-        dtw_state.sort = "net";
-        $("#dtw-hero-date").text("交易日 " + (data.trade_date || "--"));
-        render_dragon_tiger_watch(data);
+    $("#ths-dtw-body")
+      .on("click.dtwDate", "#dtw-load-date", function () {
+        dtw_load_watch($("#dtw-date").val(), false);
       })
-      .catch(function (err) {
-        $("#dtw-body").html(
-          '<div class="ths-empty ths-error">' +
-            esc(err.message || "龙虎榜数据获取失败") +
-            "</div>",
-        );
+      .on("change.dtwDate", "#dtw-date", function () {
+        dtw_load_watch($(this).val(), false);
+      })
+      .on("click.dtwDate", "#dtw-refresh-date", function () {
+        dtw_load_watch($("#dtw-date").val(), true);
       });
+
+    dtw_load_watch("", false);
   }
 
   // ------------------------------------------------------------------

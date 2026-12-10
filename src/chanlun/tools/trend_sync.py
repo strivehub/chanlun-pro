@@ -8,6 +8,14 @@
 - 停牌等单侧缺失的交易日：不进分母
 - 收盘价 vs 前收盘（对齐序列的前一根）判定方向，窗口首根无前收盘跳过
 
+四项方向概率（分母按基准指数方向拆分）：
+- 上涨合率：大盘上涨日中，标的同涨的概率
+- 涨异概率：大盘上涨日中，标的下跌的概率
+- 下跌合率：大盘下跌日中，标的同跌的概率
+- 跌异概率：大盘下跌日中，标的上涨的概率
+上述四项的分母只统计标的当日有涨跌方向的样本；标的平盘日不计入四项，
+但平盘日仍计入总合率 rate（同平盘视为一致）。
+
 窗口：日线 1 年、周线 2 年、月线 5 年；标的上市不足窗口的按上市日起算。
 基准映射（仅 A 股）：
 - 沪市主板（60 开头）→ 上证指数 SH.000001
@@ -91,6 +99,9 @@ def calc_heli(
     计算标的与基准的合率。
 
     :return: {"rate": 0.83, "num": 244, "years": 1,
+              "up_rate": 0.72, "down_rate": 0.68,
+              "up_diff_rate": 0.28, "down_diff_rate": 0.32,
+              "up_num": 126, "down_num": 118,
               "benchmark": "SH.000001", "benchmark_name": "上证指数"}
              无基准 / 数据不足时返回 None
     """
@@ -115,6 +126,10 @@ def calc_heli(
 
         total = 0
         same = 0
+        up_same = 0
+        down_same = 0
+        up_diff = 0
+        down_diff = 0
         for d_str, s_dir in sym_dirs.items():
             if d_str < start_str:
                 continue
@@ -124,12 +139,39 @@ def calc_heli(
             total += 1
             if s_dir == b_dir:
                 same += 1  # 同涨/同跌/同平盘均算一致
+
+            # 四项方向概率：仅统计标的有涨跌方向的样本
+            if s_dir == 0:
+                continue
+            if b_dir == 1:
+                if s_dir == 1:
+                    up_same += 1
+                else:
+                    up_diff += 1
+            elif b_dir == -1:
+                if s_dir == -1:
+                    down_same += 1
+                else:
+                    down_diff += 1
+
         if total < 2:
             return None
+        up_num = up_same + up_diff
+        down_num = down_same + down_diff
+
+        def _rate(value, count):
+            return round(value / count, 4) if count else None
+
         return {
             "rate": round(same / total, 4),
             "num": total,
             "years": years,
+            "up_rate": _rate(up_same, up_num),
+            "down_rate": _rate(down_same, down_num),
+            "up_diff_rate": _rate(up_diff, up_num),
+            "down_diff_rate": _rate(down_diff, down_num),
+            "up_num": up_num,
+            "down_num": down_num,
         }
     except Exception as e:  # noqa: BLE001
         log.error(f"合率计算异常：{e}")
