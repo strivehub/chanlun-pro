@@ -1589,6 +1589,8 @@ def create_app(test_config=None):
         # 查询配置
         proxy = db.cache_get("req_proxy")
         fs_setting = db.cache_get("fs_keys")
+        ai_setting = db.cache_get("ai_keys") or {}
+        wx_setting = db.cache_get("wx_keys") or {}
         set_config = {
             "fs_app_id": fs_setting["fs_app_id"] if fs_setting is not None else "",
             "fs_app_secret": (
@@ -1597,6 +1599,11 @@ def create_app(test_config=None):
             "fs_user_id": fs_setting["fs_user_id"] if fs_setting is not None else "",
             "proxy_host": proxy["host"] if proxy is not None else "",
             "proxy_port": proxy["port"] if proxy is not None else "",
+            "ai_provider": ai_setting.get("ai_provider", ""),
+            "ai_api_url": ai_setting.get("ai_api_url", ""),
+            "ai_api_key": ai_setting.get("ai_api_key", ""),
+            "ai_model": ai_setting.get("ai_model", ""),
+            "wx_webhook_key": wx_setting.get("wx_webhook_key", ""),
         }
         return render_template("setting.html", **set_config)
 
@@ -1612,8 +1619,19 @@ def create_app(test_config=None):
             "fs_app_secret": request.form["fs_app_secret"],
             "fs_user_id": request.form["fs_user_id"],
         }
+        ai_keys = {
+            "ai_provider": request.form.get("ai_provider", ""),
+            "ai_api_url": request.form.get("ai_api_url", ""),
+            "ai_api_key": request.form.get("ai_api_key", ""),
+            "ai_model": request.form.get("ai_model", ""),
+        }
+        wx_keys = {
+            "wx_webhook_key": request.form.get("wx_webhook_key", ""),
+        }
         db.cache_set("req_proxy", proxy)
         db.cache_set("fs_keys", fs_keys)
+        db.cache_set("ai_keys", ai_keys)
+        db.cache_set("wx_keys", wx_keys)
 
         return {"ok": True}
 

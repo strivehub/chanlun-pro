@@ -1,4 +1,5 @@
 import json
+import logging
 from typing import Union
 
 import lark_oapi as lark
@@ -11,6 +12,8 @@ from lark_oapi.api.im.v1 import (
 
 from chanlun import config
 from chanlun.db import db
+
+logger = logging.getLogger(__name__)
 
 
 def config_get_proxy():
@@ -120,8 +123,55 @@ def send_fs_msg(market, title, contents: Union[str, list]):
     return True
 
 
+def config_get_wx_webhook_key(market):
+    """
+    企业微信群机器人 webhook key：优先数据库（web 系统设置页保存），回退 config.py
+    """
+    db_wx_key = db.cache_get("wx_keys")
+    if db_wx_key is not None and db_wx_key.get("wx_webhook_key", "") != "":
+        return db_wx_key["wx_webhook_key"]
+    return getattr(config, "WX_WEBHOOK_KEY", "")
+
+
+def send_wx_msg(market, title, contents: Union[str, list]):
+    """
+    发送企业微信群机器人消息（webhook 方式）
+    官方文档：https://developer.work.weixin.qq.com/document/path/91770
+    未配置 webhook key 时静默跳过（与飞书行为一致）
+    """
+    webhook_key = config_get_wx_webhook_key(market)
+    if webhook_key == "":
+        return True
+    if isinstance(contents, str):
+        contents = [contents]
+    # 机器人 webhook 支持 markdown；标题加粗，正文逐行；
+    # 飞书消息中的图片 key（img_xxx）是企业微信不支持的消息类型，以链接文本代替
+    lines = [f"**{title}**"]
+    for _c in contents:
+        lines.append(f"![$({_c})]({_c})" if _c.startswith("img_") else str(_c))
+    payload = {"msgtype": "markdown", "markdown": {"content": "\n".join(lines)}}
+    try:
+        resp = requests.post(
+            f"https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key={webhook_key}",
+            json=payload,
+            timeout=15,
+        )
+        result = resp.json()
+        if result.get("errcode") != 0:
+            logger.error(f"send_wx_msg failed, errcode: {result.get('errcode')}, errmsg: {result.get('errmsg')}")
+        return True
+    except Exception as e:
+        logger.error(f"send_wx_msg error: {e}")
+        return False
+
+
 if __name__ == "__main__":
     send_fs_msg(
+        "futures",
+        "这里是选股的测试消息",
+        ["运行完成", "选出300只股票", "用时1000小时"],
+    )
+    send_wx_msg(
         "futures",
         "这里是选股的测试消息",
         ["运行完成", "选出300只股票", "用时1000小时"],

@@ -22,7 +22,7 @@ from chanlun.cl_interface import ICL
 from chanlun.cl_utils import bi_td, web_batch_get_cl_datas
 from chanlun.db import db
 from chanlun.exchange import Market, get_exchange
-from chanlun.utils import send_fs_msg
+from chanlun.utils import send_fs_msg, send_wx_msg
 
 
 def monitoring_code(
@@ -334,9 +334,10 @@ def monitoring_code(
             image_key = kchart_to_png(market, title, cd, cl_config)
             if image_key != "":
                 send_msgs.append(image_key)
-    # 发送消息
+    # 发送消息（飞书 + 企业微信机器人双通道，各自未配置时自动跳过）
     if is_send_msg and len(send_msgs) > 0:
         send_fs_msg(market, f"{task_name} 监控提醒", send_msgs)
+        send_wx_msg(market, f"{task_name} 监控提醒", send_msgs)
 
     return jh_cl_msgs
 

@@ -63,6 +63,65 @@
             </div>
         </div>
 
+        <div class="layui-form-item">
+            <label class="layui-form-label">企微机器人 Key</label>
+            <div class="layui-input-block" title="企业微信群机器人 Webhook Key：企业微信群 -> 右键群设置 -> 添加群机器人 -> 复制 Webhook 地址中 key= 后面的值">
+                <div class="layui-input-block">
+                    <input type="text" name="wx_webhook_key" value="{{ wx_webhook_key }}" placeholder="请输入 企业微信群机器人 Webhook Key（留空不启用）"
+                        autocomplete="off" class="layui-input">
+                </div>
+            </div>
+        </div>
+
+        <hr class="layui-border-red">
+        <p class="layui-padding-1 layui-font-blue"><i
+                class="layui-edge layui-edge-right"></i>AI 分析配置（用于备注 AI 分析 / AI 预测等功能，统一 OpenAI 兼容接口；此处配置优先于代码 config.py）</p>
+
+        <div class="layui-form-item" title="AI 服务商：决定 API 地址留空时的默认回退地址；选'自定义'需手动填 API 地址">
+            <label class="layui-form-label">AI 服务商</label>
+            <div class="layui-input-block">
+                <select name="ai_provider" lay-filter="ai_provider">
+                    <option value="" {% if ai_provider=='' %} selected {% endif %}>使用 config.py 默认</option>
+                    <option value="deepseek" {% if ai_provider=='deepseek' %} selected {% endif %}>DeepSeek（深度求索）</option>
+                    <option value="glm" {% if ai_provider=='glm' %} selected {% endif %}>GLM（智谱清言）</option>
+                    <option value="kimi" {% if ai_provider=='kimi' %} selected {% endif %}>Kimi（月之暗面）</option>
+                    <option value="qwen" {% if ai_provider=='qwen' %} selected {% endif %}>Qwen（阿里通义千问）</option>
+                    <option value="doubao" {% if ai_provider=='doubao' %} selected {% endif %}>Doubao（字节豆包）</option>
+                    <option value="spark" {% if ai_provider=='spark' %} selected {% endif %}>Spark（讯飞星火）</option>
+                    <option value="hunyuan" {% if ai_provider=='hunyuan' %} selected {% endif %}>Hunyuan（腾讯混元）</option>
+                    <option value="qianfan" {% if ai_provider=='qianfan' %} selected {% endif %}>Qianfan（百度千帆）</option>
+                    <option value="siliconflow" {% if ai_provider=='siliconflow' %} selected {% endif %}>SiliconFlow（硅基流动）</option>
+                    <option value="openai" {% if ai_provider=='openai' %} selected {% endif %}>OpenAI</option>
+                    <option value="openrouter" {% if ai_provider=='openrouter' %} selected {% endif %}>OpenRouter</option>
+                    <option value="custom" {% if ai_provider=='custom' %} selected {% endif %}>自定义（手动填 API 地址）</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="layui-form-item" title="API 地址（OpenAI 兼容接口）；留空时按服务商自动回退默认地址">
+            <label class="layui-form-label">API 地址</label>
+            <div class="layui-input-block">
+                <input type="text" name="ai_api_url" value="{{ ai_api_url }}" placeholder="如 https://api.deepseek.com（留空按服务商默认）"
+                    autocomplete="off" class="layui-input">
+            </div>
+        </div>
+
+        <div class="layui-form-item" title="API Key：在各服务商开放平台申请；本页保存到本地数据库">
+            <label class="layui-form-label">API Key</label>
+            <div class="layui-input-block">
+                <input type="text" name="ai_api_key" value="{{ ai_api_key }}" placeholder="请输入 API Key"
+                    autocomplete="off" class="layui-input">
+            </div>
+        </div>
+
+        <div class="layui-form-item" title="模型名称：须为该服务商支持的模型，如 deepseek-chat / glm-4-plus / kimi-k2 / qwen-plus 等">
+            <label class="layui-form-label">模型名称</label>
+            <div class="layui-input-block">
+                <input type="text" name="ai_model" value="{{ ai_model }}" placeholder="如 deepseek-chat / glm-4-plus / kimi-k2"
+                    autocomplete="off" class="layui-input">
+            </div>
+        </div>
+
 
         <div class="layui-form-item">
             <button class="layui-btn layui-btn-fluid layui-bg-red" lay-submit lay-filter="setting_save">保存</button>
@@ -71,8 +130,22 @@
 
     <blockquote class="layui-elem-quote layui-quote-nm">
         <h3>设置说明：</h3>
-        <p>行情监控任务，如有警报，并且进行了飞书的配置，则会发送飞书消息；</p>
+        <p>行情监控任务，如有警报，并且进行了飞书的配置，则会发送飞书消息；配置了企业微信机器人 Key，则会同时推送企业微信群消息（双通道，各自未配置自动跳过）；</p>
         <p>代理服务器，如果看数字货币行情，则无需进行设置；</p>
+        <h3>AI 分析配置说明：</h3>
+        <p>本页保存的 AI 配置<b>优先于</b>代码中 config.py 的 AI_PROVIDER 等配置（字段留空则回退 config.py）；修改后即时生效，无需重启服务；</p>
+        <p>所有服务商均需在其开放平台申请 API Key，并使用 OpenAI 兼容接口；常见服务商默认地址：DeepSeek https://api.deepseek.com、GLM https://open.bigmodel.cn/api/paas/v4、Kimi https://api.moonshot.cn/v1、Qwen https://dashscope.aliyuncs.com/compatible-mode/v1、SiliconFlow https://api.siliconflow.cn/v1/；</p>
+        <p>模型名称须与服务商匹配，例如：deepseek-chat / glm-4-plus / kimi-k2 / qwen-plus / doubao-xxx（方舟接入点ID）；</p>
+        <p>API 地址留空时按所选服务商自动回退默认地址；选"自定义"则须手动填写。</p>
+        <h3>企业微信机器人配置获取方式：</h3>
+        <div>
+            <ol>
+                <li>在电脑端或手机端打开企业微信，进入需要接收警报的群聊；</li>
+                <li>群设置 -> 添加群机器人 -> 创建一个新机器人（自定义名称），</li>
+                <li>复制机器人 Webhook 地址中 <b>key=</b> 后面的值，填入上方“企微机器人 Key”输入框；</li>
+                <li>保存后监控警报将同步推送到该群（官方文档：https://developer.work.weixin.qq.com/document/path/91770）。</li>
+            </ol>
+        </div>
         <h3>飞书配置获取方式：</h3>
         <div>
             <ol>
