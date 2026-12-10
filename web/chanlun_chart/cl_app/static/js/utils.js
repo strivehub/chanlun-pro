@@ -154,6 +154,7 @@ var Utils = (function () {
         }
         $.get({
           url: "/ai/task/" + taskId,
+          cache: false,
           dataType: "json",
           success: function (res) {
             if (res.state === "done") {

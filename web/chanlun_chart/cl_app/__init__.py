@@ -24,7 +24,7 @@ from apscheduler.events import (
 )
 from apscheduler.executors.tornado import TornadoExecutor
 from apscheduler.schedulers.tornado import TornadoScheduler
-from flask import Flask, g, redirect, render_template, request, send_file
+from flask import Flask, g, jsonify, redirect, render_template, request, send_file
 from flask_login import LoginManager, UserMixin, login_required, login_user
 from tzlocal import get_localzone
 
@@ -1651,7 +1651,9 @@ def create_app(test_config=None):
     @app.route("/ai/task/<task_id>", methods=["GET"])
     @login_required
     def ai_task(task_id: str):
-        return ai_task_manager.get(task_id)
+        resp = jsonify(ai_task_manager.get(task_id))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
 
     @app.route("/ai/analyse_records/<market>", methods=["GET"])
     @login_required
