@@ -54,6 +54,7 @@ var ThsSpecial = (function () {
         type: "GET",
         url: API + "/" + action,
         data: params || {},
+        cache: false,
         dataType: "json",
         success: function (res) {
           if (res && res.ok) {
@@ -3386,6 +3387,7 @@ var ThsSpecial = (function () {
   // 龙虎榜机构与游资观察
   // ------------------------------------------------------------------
   var dtw_state = { data: null, tab: "all", sort: "net", date: "" };
+  var dtw_load_seq = 0;
 
   function dtw_palette() {
     if (is_dark_theme()) {
@@ -3771,6 +3773,7 @@ var ThsSpecial = (function () {
   }
 
   function dtw_load_watch(date, refresh) {
+    var seq = ++dtw_load_seq;
     var params = {};
     if (date) {
       params.date = date;
@@ -3791,6 +3794,9 @@ var ThsSpecial = (function () {
 
     return request("dragon_tiger_watch", params)
       .then(function (data) {
+        if (seq !== dtw_load_seq) {
+          return;
+        }
         dtw_state.data = data;
         dtw_state.tab = "all";
         dtw_state.sort = "net";
@@ -3804,6 +3810,9 @@ var ThsSpecial = (function () {
         render_dragon_tiger_watch(data);
       })
       .catch(function (err) {
+        if (seq !== dtw_load_seq) {
+          return;
+        }
         $("#dtw-body").html(
           '<div class="ths-empty ths-error">' +
             esc(err.message || "龙虎榜数据获取失败") +
