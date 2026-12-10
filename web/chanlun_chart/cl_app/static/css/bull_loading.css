@@ -142,6 +142,11 @@
   border-radius: 50%;
   background: radial-gradient(ellipse at center, rgba(75, 38, 28, 0.22), transparent 70%);
   filter: blur(7px);
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+.cl-bull-loading.is-ready .cl-bull-loading__shadow {
+  opacity: 1;
   animation: clBullShadow 0.62s ease-in-out infinite alternate;
 }
 .cl-bull-loading__dust {

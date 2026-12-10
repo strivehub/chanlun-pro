@@ -90,11 +90,17 @@ interface QianStage extends TextPoint {
   level?: string; // bi=笔级 / xd=线段级
 }
 
-// 合率（趋势一致性）：与基准指数同涨同跌的比例
+// 合率（趋势一致性）：总合率 + 按大盘方向拆分的四项概率
 interface HelInfo {
-  rate: number; // 一致率 0~1
+  rate: number; // 一致率 0~1（含平盘）
   num: number; // 可比根数
   years: number; // 回看年数
+  up_rate?: number | null; // 上涨合率：大盘上涨时标的同涨概率
+  down_rate?: number | null; // 下跌合率：大盘下跌时标的同跌概率
+  up_diff_rate?: number | null; // 涨异概率：大盘上涨时标的下跌概率
+  down_diff_rate?: number | null; // 跌异概率：大盘下跌时标的上涨概率
+  up_num?: number; // 上涨合率/涨异概率的有效样本数
+  down_num?: number; // 下跌合率/跌异概率的有效样本数
   benchmark: string; // 基准代码，如 SH.000001
   benchmark_name: string; // 基准名称，如 上证指数
 }

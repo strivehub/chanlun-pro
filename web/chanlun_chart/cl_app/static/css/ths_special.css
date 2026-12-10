@@ -1755,6 +1755,53 @@
   font-size: 10px;
 }
 
+.dtw-datebar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.dtw-date-input {
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--dtw-line);
+  border-radius: 5px;
+  background: var(--dtw-card);
+  color: var(--dtw-ink);
+  font: inherit;
+  font-size: 10px;
+  color-scheme: light;
+}
+
+.ths-dark-theme .dtw-date-input {
+  color-scheme: dark;
+}
+
+.dtw-date-btn {
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--dtw-line);
+  border-radius: 5px;
+  background: var(--dtw-card);
+  color: var(--dtw-muted);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.dtw-date-btn:hover {
+  border-color: var(--dtw-red);
+  color: var(--dtw-red);
+}
+
+.dtw-date-btn:focus-visible,
+.dtw-date-input:focus-visible {
+  outline: 2px solid var(--dtw-red);
+  outline-offset: 1px;
+}
+
 .dtw-kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

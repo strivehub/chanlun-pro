@@ -1127,15 +1127,14 @@ class ChartManager {
       const sy = canvas.height / doc.documentElement.clientHeight;
       ctx.save();
       ctx.scale(sx, sy);
-      // label / value / meta 三段文字，按各自颜色与字号绘制
-      const parts = [
-        [el.querySelector(".cl-heli-label"), "left"],
-        [el.querySelector(".cl-heli-value"), "left"],
-        [el.querySelector(".cl-heli-meta"), "left"],
-      ];
-      let x = r.left;
-      parts.forEach(([node]) => {
-        if (!node) return;
+      // 逐段绘制：总合率行 + 四项方向概率（各自颜色/字号/位置）
+      const nodes = el.querySelectorAll(
+        ".cl-heli-label, .cl-heli-value, .cl-heli-meta, " +
+        ".cl-heli-symbol, .cl-heli-rate"
+      );
+      nodes.forEach((node) => {
+        const nr = node.getBoundingClientRect();
+        if (!nr.width) return;
         const style = iframe.contentWindow.getComputedStyle(node);
         ctx.font =
           style.fontStyle +
@@ -1147,8 +1146,7 @@ class ChartManager {
           style.fontFamily;
         ctx.fillStyle = style.color;
         ctx.textBaseline = "middle";
-        ctx.fillText(node.textContent, x, r.top + r.height / 2 + 1);
-        x += node.getBoundingClientRect().width + 5;
+        ctx.fillText(node.textContent, nr.left, nr.top + nr.height / 2 + 1);
       });
       ctx.restore();
     } catch (e) {
@@ -1193,7 +1191,18 @@ class ChartManager {
       const isDark = Utils.get_local_data("theme") === "dark";
       const alertColor = isDark ? "#ff5b5b" : "#e02f2f";
       const normalColor = isDark ? "#3ddc97" : "#1a9e56";
+      const fmtRate = (value) =>
+        value == null || isNaN(value)
+          ? "—"
+          : (Number(value) * 100).toFixed(1) + "%";
+      const upNum = heli.up_num || 0;
+      const downNum = heli.down_num || 0;
+      const upTitle = "上涨合率：大盘上涨时标的同涨概率（有效样本 " + upNum + "）";
+      const downTitle = "下跌合率：大盘下跌时标的同跌概率（有效样本 " + downNum + "）";
+      const upDiffTitle = "涨异概率：大盘上涨、标的下跌（有效样本 " + upNum + "）";
+      const downDiffTitle = "跌异概率：大盘下跌、标的上涨（有效样本 " + downNum + "）";
       el.innerHTML =
+        '<div class="cl-heli-row">' +
         '<span class="cl-heli-label">合率</span>' +
         '<span class="cl-heli-value" style="color:' +
         (isAlert ? alertColor : normalColor) +
@@ -1206,13 +1215,70 @@ class ChartManager {
         heli.num +
         "根/" +
         heli.years +
-        "年）</span>";
+        "年）</span>" +
+        "</div>" +
+        '<div class="cl-heli-row cl-heli-split">' +
+        '<span class="cl-heli-item" title="' +
+        upTitle +
+        '">' +
+        '<span class="cl-heli-symbol" style="color:' +
+        alertColor +
+        '">↑</span>' +
+        '<span class="cl-heli-rate" style="color:' +
+        alertColor +
+        '">' +
+        fmtRate(heli.up_rate) +
+        "</span>" +
+        "</span>" +
+        '<span class="cl-heli-item" title="' +
+        downTitle +
+        '">' +
+        '<span class="cl-heli-symbol" style="color:' +
+        normalColor +
+        '">↓</span>' +
+        '<span class="cl-heli-rate" style="color:' +
+        normalColor +
+        '">' +
+        fmtRate(heli.down_rate) +
+        "</span>" +
+        "</span>" +
+        '<span class="cl-heli-item" title="' +
+        upDiffTitle +
+        '">' +
+        '<span class="cl-heli-symbol cl-heli-dot" style="color:' +
+        alertColor +
+        '">●</span>' +
+        '<span class="cl-heli-rate" style="color:' +
+        alertColor +
+        '">' +
+        fmtRate(heli.up_diff_rate) +
+        "</span>" +
+        "</span>" +
+        '<span class="cl-heli-item" title="' +
+        downDiffTitle +
+        '">' +
+        '<span class="cl-heli-symbol cl-heli-dot cl-heli-dot--small" style="color:' +
+        normalColor +
+        '">●</span>' +
+        '<span class="cl-heli-rate" style="color:' +
+        normalColor +
+        '">' +
+        fmtRate(heli.down_diff_rate) +
+        "</span>" +
+        "</span>" +
+        "</div>";
       // 对齐图例行：图例固定在图表左上，跟随 legend 矩形定位到其右侧同行；
       // 视口过窄放不下时贴右缘显示（避免溢出被裁剪）
       const legendRect = legend.getBoundingClientRect();
       const badgeWidth = el.offsetWidth || 190;
+      const priceAxis =
+        doc.querySelector(".price-axis") ||
+        doc.querySelector(".price-axis-container");
+      const axisLeft = priceAxis
+        ? priceAxis.getBoundingClientRect().left
+        : doc.documentElement.clientWidth;
       const desiredLeft = legendRect.right + 16;
-      const maxLeft = doc.documentElement.clientWidth - badgeWidth - 8;
+      const maxLeft = axisLeft - badgeWidth - 8;
       el.style.left = Math.max(0, Math.min(desiredLeft, maxLeft)) + "px";
       el.style.top = legendRect.top + "px";
     } catch (e) {
@@ -1226,12 +1292,20 @@ class ChartManager {
     const style = doc.createElement("style");
     style.id = "cl-heli-style";
     style.textContent =
-      "#cl-heli-badge{position:fixed;display:flex;align-items:center;gap:5px;" +
-      "white-space:nowrap;z-index:1000;pointer-events:none;" +
-      'font-family:inherit;}' +
+      "#cl-heli-badge{position:fixed;display:flex;flex-direction:column;" +
+      "align-items:flex-start;gap:2px;white-space:nowrap;z-index:1000;" +
+      "pointer-events:none;font-family:inherit;}" +
+      "#cl-heli-badge .cl-heli-row{display:flex;align-items:center;gap:5px;}" +
       "#cl-heli-badge .cl-heli-label{font-size:13px;}" +
       "#cl-heli-badge .cl-heli-value{font-size:14px;font-weight:600;}" +
-      "#cl-heli-badge .cl-heli-meta{font-size:11px;opacity:.6;}";
+      "#cl-heli-badge .cl-heli-meta{font-size:11px;opacity:.6;}" +
+      "#cl-heli-badge .cl-heli-split{gap:9px;}" +
+      "#cl-heli-badge .cl-heli-item{display:inline-flex;align-items:center;gap:2px;" +
+      "pointer-events:auto;cursor:help;}" +
+      "#cl-heli-badge .cl-heli-symbol{font-size:12px;font-weight:600;line-height:1;}" +
+      "#cl-heli-badge .cl-heli-dot{font-size:9px;}" +
+      "#cl-heli-badge .cl-heli-dot--small{font-size:8px;}" +
+      "#cl-heli-badge .cl-heli-rate{font-size:12px;font-weight:600;}";
     if (doc.head) doc.head.appendChild(style);
   }
 

@@ -191,7 +191,11 @@ def register_ths_routes(app):
                 data = get_market_pulse(client, date=_arg("date"))
 
             elif action == "dragon_tiger_watch":
-                data = get_dragon_tiger_watch(client)
+                data = get_dragon_tiger_watch(
+                    client,
+                    date=_arg("date"),
+                    refresh=_bool_arg("refresh") is True,
+                )
 
             elif action == "flow_topology":
                 data = get_flow_topology(client)
