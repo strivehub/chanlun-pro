@@ -211,3 +211,77 @@ def test_unexpected_error_wrapped():
     )
     assert res["ok"] is False
     assert "系统异常" in res["msg"]
+
+import httpx  # noqa: E402
+
+
+def make_bad_request(msg: str) -> openai.BadRequestError:
+    """构造与 openai 客户端真实抛出形态一致的 400 异常"""
+    req = httpx.Request("POST", "https://api.test/chat/completions")
+    resp = httpx.Response(400, request=req, json={"error": {"message": msg}})
+    return openai.BadRequestError(msg, response=resp, body={"error": {"message": msg}})
+
+
+class RejectOptionalParamsCompletions:
+    """模拟不支持 temperature/response_format 的模型：带可选参数时返回 400"""
+
+    def __init__(self, create_call_kwargs):
+        self._create_call_kwargs = create_call_kwargs
+
+    def create(self, **kwargs):
+        self._create_call_kwargs.append(kwargs)
+        optional_keys = {"temperature", "max_tokens", "response_format"} & set(kwargs)
+        if optional_keys:
+            raise make_bad_request("Unsupported parameter: temperature")
+        return SimpleNamespace(choices=[SimpleNamespace(message=FakeMessage())])
+
+
+def test_unsupported_param_falls_back_to_minimal_kwargs():
+    """推理型模型（如 Kimi K2-thinking / DeepSeek-R1）拒绝 temperature 等
+    可选参数时，自动降级为 model+messages 最小集重试"""
+    create_calls = []
+    client = FakeClient(api_key="k", base_url="u")
+    client.chat = SimpleNamespace(
+        completions=RejectOptionalParamsCompletions(create_calls)
+    )
+
+    res = request_ai_model(
+        "user-data",
+        config_module=make_cfg(),
+        client_factory=lambda **kw: client,
+        temperature=0.5,
+        max_tokens=1024,
+        response_format={"type": "json_object"},
+    )
+
+    assert res["ok"] is True
+    assert len(create_calls) == 2
+    # 第一次带全部可选参数
+    assert create_calls[0]["temperature"] == 0.5
+    assert create_calls[0]["response_format"] == {"type": "json_object"}
+    # 重试为最小集
+    assert set(create_calls[1].keys()) == {"model", "messages"}
+
+
+def test_minimal_kwargs_bad_request_still_wrapped():
+    """最小集请求仍 400（如模型名错误）时，正常包装为错误返回，不吞异常"""
+    create_calls = []
+
+    class Always400(RejectOptionalParamsCompletions):
+        def create(self, **kwargs):
+            create_calls.append(kwargs)
+            raise make_bad_request("model not found")
+
+    client = FakeClient(api_key="k", base_url="u")
+    client.chat = SimpleNamespace(completions=Always400(create_calls))
+
+    res = request_ai_model(
+        "user-data",
+        config_module=make_cfg(),
+        client_factory=lambda **kw: client,
+        temperature=0.5,
+    )
+
+    assert res["ok"] is False
+    assert "OpenAI API 错误" in res["msg"]
+    assert len(create_calls) == 2  # 降级重试过一次

@@ -16,17 +16,71 @@ class AIConfig:
 
 # 各 AI 平台的默认 API URL（OpenAI 兼容格式）：
 # 配置中 AI_API_URL 留空时按平台回退，避免用户只填 provider+key 时调不通
+# 所有常见服务商均提供 OpenAI 兼容接口，统一走 chat/completions
 _PROVIDER_DEFAULT_URLS = {
     "deepseek": "https://api.deepseek.com",
     "siliconflow": "https://api.siliconflow.cn/v1/",
+    "openai": "https://api.openai.com/v1",
+    "openrouter": "https://openrouter.ai/api/v1",
+    # 智谱 GLM
+    "glm": "https://open.bigmodel.cn/api/paas/v4",
+    "zhipu": "https://open.bigmodel.cn/api/paas/v4",
+    # 月之暗面 Kimi
+    "kimi": "https://api.moonshot.cn/v1",
+    "moonshot": "https://api.moonshot.cn/v1",
+    # 阿里通义千问
+    "qwen": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    "dashscope": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    # 字节豆包（方舟）
+    "doubao": "https://ark.cn-beijing.volces.com/api/v3",
+    # 讯飞星火
+    "spark": "https://spark-api-open.xf-yun.com/v1",
+    # 腾讯混元
+    "hunyuan": "https://api.hunyuan.cloud.tencent.com/v1",
+    # 百度千帆
+    "qianfan": "https://qianfan.baidubce.com/v2",
 }
 
 
+def _load_web_ai_settings() -> dict:
+    """
+    读取 web 系统设置页保存的 AI 配置（db.cache 'ai_keys'）。
+    非运行环境（如部分测试场景）读取失败时按未配置处理，回退 config.py。
+    """
+    try:
+        from chanlun.db import db
+
+        setting = db.cache_get("ai_keys")
+        return setting if isinstance(setting, dict) else {}
+    except Exception:
+        return {}
+
+
 def resolve_ai_config(config_module=config) -> AIConfig:
-    provider = getattr(config_module, "AI_PROVIDER", "").strip().lower()
-    api_url = getattr(config_module, "AI_API_URL", "").strip()
-    api_key = getattr(config_module, "AI_API_KEY", "").strip()
-    model = getattr(config_module, "AI_MODEL", "").strip()
+    # 优先级：web 系统设置（DB，任一字段非空即整体启用，空字段按服务商默认回退）
+    #         > config.py（DB 完全未配置时使用）
+    setting = _load_web_ai_settings()
+    vals = {k: (setting.get(k) or "").strip() for k in
+            ("ai_provider", "ai_api_url", "ai_api_key", "ai_model")}
+    cfg_fields = {
+        "provider": getattr(config_module, "AI_PROVIDER", "").strip().lower(),
+        "api_url": getattr(config_module, "AI_API_URL", "").strip(),
+        "api_key": getattr(config_module, "AI_API_KEY", "").strip(),
+        "model": getattr(config_module, "AI_MODEL", "").strip(),
+    }
+    if any(vals.values()):
+        # DB 已配置：key/model 逐字段回退 config.py；
+        # 但 provider 换了之后 config.py 的 URL 属于旧服务商，不可继承，
+        # URL 留空时只按当前 provider 的默认地址回退
+        provider = vals["ai_provider"].lower() or cfg_fields["provider"]
+        api_key = vals["ai_api_key"] or cfg_fields["api_key"]
+        model = vals["ai_model"] or cfg_fields["model"]
+        api_url = vals["ai_api_url"]
+    else:
+        provider = getattr(config_module, "AI_PROVIDER", "").strip().lower()
+        api_url = getattr(config_module, "AI_API_URL", "").strip()
+        api_key = getattr(config_module, "AI_API_KEY", "").strip()
+        model = getattr(config_module, "AI_MODEL", "").strip()
     if api_url == "" and provider in _PROVIDER_DEFAULT_URLS:
         api_url = _PROVIDER_DEFAULT_URLS[provider]
     return AIConfig(provider=provider, api_url=api_url, api_key=api_key, model=model)
@@ -82,7 +136,17 @@ def request_ai_model(
         if max_tokens is not None:
             kwargs["max_tokens"] = max_tokens
 
-        response = client.chat.completions.create(**kwargs)
+        try:
+            response = client.chat.completions.create(**kwargs)
+        except (openai.BadRequestError, openai.UnprocessableEntityError):
+            # 部分模型不支持可选参数（如推理型模型 Kimi K2-thinking /
+            # DeepSeek-R1 不支持 temperature，o1 系列不支持非默认 temperature，
+            # 部分模型不支持 response_format），服务商返回 400。
+            # 优雅降级：去掉全部可选参数，以 model+messages 最小集重试一次
+            minimal = {"model": ai_config.model, "messages": messages}
+            if kwargs == minimal:
+                raise
+            response = client.chat.completions.create(**minimal)
         message = response.choices[0].message
         content = message.content or ""
         refusal = getattr(message, "refusal", None)
