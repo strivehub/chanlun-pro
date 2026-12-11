@@ -434,3 +434,74 @@ body.zx-menu-hidden #chart_menu {
   }
 }
 
+
+/* ===== 移动端/窄屏（≤1023px）：右侧栏转覆盖式抽屉，图表全宽 ===== */
+@media (max-width: 1023px) {
+  /* 图表区占满整宽（覆盖上面的 calc 让位规则） */
+  #chart_container {
+    width: 100% !important;
+  }
+
+  /* 侧栏：全高覆盖层，默认 translateX 移出屏外，open 时滑入 */
+  #chart_menu {
+    width: min(85vw, 360px) !important;
+    z-index: 3000;
+    background: var(--lay-color-bg-1, #ffffff);
+    box-shadow: -4px 0 16px rgba(0, 0, 0, 0.18);
+    transition: transform 0.25s ease;
+  }
+
+  body.zx-drawer-mode:not(.zx-drawer-open) #chart_menu {
+    transform: translateX(100%);
+  }
+
+  body.zx-drawer-mode.zx-drawer-open #chart_menu {
+    transform: translateX(0);
+  }
+
+  /* 抽屉遮罩：打开时挡住图表区，点击关闭（display 由 zx-drawer-open 控制） */
+  .zx-drawer-shade {
+    position: fixed;
+    inset: 0;
+    z-index: 2999;
+    background: rgba(0, 0, 0, 0.3);
+    display: none;
+  }
+
+  body.zx-drawer-open .zx-drawer-shade {
+    display: block;
+  }
+}
+
+/* 跨断点拖拽浏览器窗口时避免侧栏 transition 闪烁：仅在抽屉模式内启用过渡 */
+@media (min-width: 1024px) {
+  #chart_menu {
+    transition: none !important;
+  }
+}
+
+/* ===== 窄屏触控：弹窗内按钮/输入/下拉统一加大命中区 ===== */
+@media (max-width: 1023px) {
+  .layui-layer .layui-btn {
+    min-height: 34px;
+  }
+
+  .layui-layer .layui-btn-sm {
+    min-height: 32px;
+  }
+
+  .layui-layer .layui-input,
+  .layui-layer .layui-select,
+  .layui-layer .layui-textarea {
+    height: 36px;
+    font-size: 14px;
+  }
+
+  .layui-layer .layui-form-label {
+    font-size: 14px;
+  }
+
+  .layui-layer-title {
+    font-size: 15px;
+  }
+}

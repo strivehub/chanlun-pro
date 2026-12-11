@@ -194,7 +194,7 @@ var Alert = (function () {
           layer.open({
             type: 2,
             title: "修改警报提醒",
-            area: ["1000px", "90vh"],
+            area: Utils.fit_area(["1000px", "90vh"]),
             content: "/alert_edit/" + Utils.get_market() + "/" + data.id,
             anim: 1,
             fixed: true, // 不固定

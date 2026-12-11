@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="zh">
   <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>缠论解盘 - TradingView Chart</title>
 
     <link
@@ -11,7 +12,7 @@
       href="{{ url_for('static', filename='css/layui.css') }}" />
     <link
       rel="stylesheet"
-      href="{{ url_for('static', filename='css/app.css') }}?version=1.0.1" />
+      href="{{ url_for('static', filename='css/app.css') }}?version=1.0.2" />
     <link
       rel="stylesheet"
       href="{{ url_for('static', filename='css/ths_special.css') }}?version=1.0.15" />
@@ -393,7 +394,7 @@
       ZiXuan.render_zixuan_opts();
     }
   </script>
-  <script src="{{ url_for('static', filename='js/utils.js') }}?version=1.0.2"></script>
+  <script src="{{ url_for('static', filename='js/utils.js') }}?version=1.0.3"></script>
   <script src="{{ url_for('static', filename='js/bull_loading.js') }}?version=1.0.4"></script>
   <script src="{{ url_for('static', filename='js/tv_indicators/chart_idx_ama.js') }}"></script>
   <script src="{{ url_for('static', filename='js/tv_indicators/chart_idx_atr.js') }}"></script>
@@ -417,11 +418,11 @@
   <script src="{{ url_for('static', filename='js/tradingview/save_load_adapter.js') }}"></script>
   <script src="{{ url_for('static', filename='js/chart_config.js') }}?version=1.0.6"></script>
   <script src="{{ url_for('static', filename='js/chanlun_overlay.js') }}?version=1.0.6"></script>
-  <script src="{{ url_for('static', filename='js/charts.js') }}?version=1.0.15"></script>
+  <script src="{{ url_for('static', filename='js/charts.js') }}?version=1.0.16"></script>
   <script src="{{ url_for('static', filename='js/ai_prediction.js') }}?version=1.0.3"></script>
   <script src="{{ url_for('static', filename='js/zixuan.js') }}?version=1.0.22"></script>
-  <script src="{{ url_for('static', filename='js/alert.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/ai.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/alert.js') }}?version=1.0.1"></script>
+  <script src="{{ url_for('static', filename='js/ai.js') }}?version=1.0.1"></script>
   <script src="{{ url_for('static', filename='js/bkgn.js') }}?version=1.0.1"></script>
   <script src="{{ url_for('static', filename='js/ths_special.js') }}?version=1.0.17"></script>
   <script>
@@ -569,7 +570,7 @@
               layer.open({
                 type: 2,
                 title: "缠论配置项变更",
-                area: ["1100px", "90vh"],
+                area: Utils.fit_area(["1100px", "90vh"]),
                 content:
                   "/get_cl_config/" +
                   Utils.get_market() +
@@ -586,7 +587,7 @@
               layer.open({
                 type: 1,
                 title: "监控列表",
-                area: ["1000px", "50vh"],
+                area: Utils.fit_area(["1000px", "50vh"]),
                 content: $("#layer-wrapper-alert-task-list"),
                 anim: 1,
                 fixed: true, // 不固定
@@ -608,7 +609,7 @@
               layer.open({
                 type: 2,
                 title: "新增监控提醒",
-                area: ["1000px", "90vh"],
+                area: Utils.fit_area(["1000px", "90vh"]),
                 content: "/alert_edit/" + Utils.get_market() + "/0",
                 anim: 1,
                 fixed: true, // 不固定
@@ -617,7 +618,7 @@
               layer.open({
                 type: 2,
                 title: "运行选股",
-                area: ["1000px", "50vh"],
+                area: Utils.fit_area(["1000px", "50vh"]),
                 content: "/xuangu/task_list/" + Utils.get_market(),
                 anim: 1,
                 fixed: true, // 不固定
@@ -626,7 +627,7 @@
               layer.open({
                 type: 2,
                 title: "当前任务",
-                area: ["1000px", "50vh"],
+                area: Utils.fit_area(["1000px", "50vh"]),
                 content: "/jobs",
                 anim: 1,
                 fixed: true, // 不固定
@@ -654,7 +655,7 @@
               layer.open({
                 type: 2,
                 title: "系统设置",
-                area: ["1000px", "50vh"],
+                area: Utils.fit_area(["1000px", "50vh"]),
                 content: "/setting",
                 anim: 1,
                 fixed: true, // 不固定
@@ -710,6 +711,9 @@
         // 固定条，显示与隐藏菜单栏
         Utils.render_fixbar();
 
+        // 窄屏（≤1023px）进入抽屉模式：右侧栏覆盖式，图表全宽
+        Utils.apply_layout_mode();
+
         // AI 分析助手
         AI.init_ai_opts();
         AI.get_ai_analyse_records();
@@ -720,6 +724,37 @@
         if (Utils.get_market() !== "a") {
           $("#collapse-bkgn").hide();
         }
+
+        // 旋转/窗口缩放时重算 px 高度布局（horizontal-7-3/three/four）
+        // flex 布局由 TV autosize 自适应，无需处理；不重建 TV widget，仅更新容器尺寸
+        var PX_LAYOUTS = ["horizontal-7-3", "three", "four"];
+        var clLayoutResizeTimer;
+        $(window)
+          .off("resize.clLayout")
+          .on("resize.clLayout", function () {
+            clearTimeout(clLayoutResizeTimer);
+            clLayoutResizeTimer = setTimeout(function () {
+              if (!PX_LAYOUTS.includes(chart_layout_type)) return;
+              var h = window.innerHeight;
+              var w = $("#tv_charts_area").width() || window.innerWidth;
+              if (chart_layout_type === "horizontal-7-3") {
+                $("#tv_chart_container_1").css("height", h * 0.7);
+                $("#tv_chart_container_2").css("height", h * 0.3);
+              } else if (chart_layout_type === "three") {
+                $("#tv_charts_area")
+                  .children("div")
+                  .first()
+                  .css("height", h / 2);
+                $("#tv_chart_container_3").css("height", h / 2);
+              } else if (chart_layout_type === "four") {
+                $("#tv_charts_area")
+                  .children("div")
+                  .each(function () {
+                    $(this).css({ width: w / 2, height: h / 2 });
+                  });
+              }
+            }, 200);
+          });
 
         let chart_layout_type =
           Utils.get_local_data("chart_layout_type") || "single";

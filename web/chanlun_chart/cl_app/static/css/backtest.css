@@ -109,3 +109,21 @@ body { background: #131722; }
 .layui-table th { background: #2a2e39; color: #787b86; }
 .layui-table td { border-color: #2a2e39; }
 .layui-table tbody tr:hover { background: #2a2e39; }
+
+/* ===== 窄屏（≤1023px）：纵向堆叠，图表定高在上、操作面板在下 ===== */
+@media (max-width: 1023px) {
+  .bt-container {
+    flex-direction: column;
+  }
+  .bt-charts {
+    flex: none;
+    height: 62vh; /* TV 图表容器需确定高度 */
+  }
+  .bt-panel {
+    flex: 1;
+    min-width: 0;
+    max-width: none;
+    border-left: 0;
+    border-top: 1px solid #2a2e39;
+  }
+}

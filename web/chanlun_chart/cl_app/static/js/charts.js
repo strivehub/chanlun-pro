@@ -156,6 +156,9 @@ class ChartManager {
     this.udf_datafeed = new Datafeeds.UDFCompatibleDatafeed("/tv", 30000);
     // 首次加载历史数据时，图表区域显示“计算中…”转圈，避免后端计算期间空白
     this._setupChartLoading();
+    // 窄屏（≤1023px）：隐藏低频工具栏入口，减少顶部按钮密度防误触；
+    // 桌面（≥1024px）保持原 features 完全不变
+    var narrowScreen = window.innerWidth <= 1023;
     this.widget = window.tvWidget = new TradingView.widget({
       debug: false,
       autosize: true,
@@ -173,7 +176,16 @@ class ChartManager {
       symbol_search_request_delay: 100,
       auto_save_delay: 5,
       study_count_limit: 100,
-      disabled_features: ["go_to_date"],
+      disabled_features: narrowScreen
+        ? [
+            "go_to_date",
+            // 窄屏仅隐藏低频入口，降低顶部按钮密度防误触；
+            // 核心（标的搜索/周期/指标/AI预测等）全部保留，保证与桌面功能一致
+            "header_compare",
+            "header_saveload",
+            "header_undo_todo",
+          ]
+        : ["go_to_date"],
       enabled_features: [
         "study_templates",
         "seconds_resolution",

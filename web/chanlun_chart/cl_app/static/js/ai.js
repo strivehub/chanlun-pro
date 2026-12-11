@@ -80,7 +80,7 @@ var AI = (function () {
             type: 1,
             title: title,
             content: show_html,
-            area: ["720px", "650px"],
+            area: Utils.fit_area(["720px", "650px"]),
             // maxHeight: 950,
             anim: "slideLeft",
             shade: 0,

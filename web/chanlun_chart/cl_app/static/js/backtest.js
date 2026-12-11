@@ -601,7 +601,7 @@ const BacktestApp = {
     layer.open({
       type: 2,
       title: "回测学习记录",
-      area: ["1180px", "86vh"],
+      area: Utils.fit_area(["1180px", "86vh"]),
       content: "/backtest/records/page",
       anim: 1,
       fixed: true,
