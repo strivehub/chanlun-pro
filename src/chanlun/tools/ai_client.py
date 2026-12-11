@@ -110,16 +110,17 @@ def request_ai_model(
     temperature: float | None = None,
     max_tokens: int | None = None,
     system_prompt: str | None = None,
-    timeout: float = 120.0,
-    max_retries: int = 1,
+    timeout: float = 600.0,
+    max_retries: int = 0,
 ) -> dict:
     """
     调用 OpenAI 兼容的大模型服务。
 
     system_prompt: 角色与任务约束等放入 system 消息（指令遵循优于 user 内嵌）
-    timeout: 单次请求超时（秒）。默认 120s——LLM 推理通常 30-60s，
-        openai 客户端默认 600s 会在网络异常时长占调用线程，必须收紧
-    max_retries: 客户端内的网络层重试次数（默认 1，避免重复计费放大延迟）
+    timeout: 单次请求超时（秒）。Kimi K3 等推理模型可能超过 4 分钟，
+        默认放宽到 600s；AI 调用已任务化，不再阻塞 web 请求线程。
+    max_retries: 客户端内的网络层重试次数（默认 0）。超时重试会翻倍等待
+        并可能重复计费，由任务层负责失败反馈。
     """
     ai_config = resolve_ai_config(config_module)
     if ai_config.api_key == "" or ai_config.model == "":

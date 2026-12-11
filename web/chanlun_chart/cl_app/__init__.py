@@ -24,7 +24,16 @@ from apscheduler.events import (
 )
 from apscheduler.executors.tornado import TornadoExecutor
 from apscheduler.schedulers.tornado import TornadoScheduler
-from flask import Flask, g, redirect, render_template, request, send_file, session
+from flask import (
+    Flask,
+    g,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    session,
+)
 from flask_login import (
     LoginManager,
     UserMixin,
@@ -1822,7 +1831,10 @@ def create_app(test_config=None):
     @login_required
     def ai_task(task_id: str):
         # R9 修复：任务结果按归属用户校验，跨用户凭 task_id 访问按不存在处理
-        return ai_task_manager.get(task_id, user_id=current_user.user_id)
+        # 优化超时（6e61b70a）：响应加 Cache-Control: no-store 防止轮询结果被缓存
+        resp = jsonify(ai_task_manager.get(task_id, user_id=current_user.user_id))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
 
     @app.route("/ai/analyse_records/<market>", methods=["GET"])
     @login_required

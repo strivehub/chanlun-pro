@@ -8,8 +8,17 @@ os.environ.setdefault("CL_ENGINE", "opensource")
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 import openai  # noqa: E402
+import pytest  # noqa: E402
 
 from chanlun.tools.ai_client import request_ai_model, resolve_ai_config  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _isolate_web_ai_settings(monkeypatch):
+    """测试只校验传入的 config_module，不读取本机系统设置页的 DB 配置。"""
+    monkeypatch.setattr(
+        "chanlun.tools.ai_client._load_web_ai_settings", lambda: {}
+    )
 
 
 class FakeMessage:
@@ -107,9 +116,9 @@ def test_request_ai_model_uses_openai_compatible_client():
         "temperature": 0.2,
         "max_tokens": 2048,
     }
-    # 默认超时/重试：120s / 1（防止 openai 默认 600s 长占线程）
-    assert clients[0].timeout == 120.0
-    assert clients[0].max_retries == 1
+    # Kimi K3 等推理模型可能超过 4 分钟；任务化后允许长超时且不自动重试
+    assert clients[0].timeout == 600.0
+    assert clients[0].max_retries == 0
 
 
 def test_request_ai_model_reports_missing_config():
