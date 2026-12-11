@@ -369,11 +369,13 @@ class ChartManager {
           },
         });
       });
+      // AI预测：四个操作合并为一个按钮，点击展开下拉菜单
+      // （AI 预测 / 显示预测 / 隐藏预测 / 删除预测）
       var buttonAiPredict = global_widget.createButton();
       buttonAiPredict.textContent = "AI预测";
       buttonAiPredict.addEventListener("click", function () {
         if (window.AIPrediction) {
-          window.AIPrediction.predict(manager);
+          window.AIPrediction.toggleMenu(manager);
         }
       });
       // 24节气开关：仅日线生效；开启后节气以椭圆气泡标注在K线上方
@@ -408,27 +410,6 @@ class ChartManager {
         manager.debouncedDrawChanlun();
       });
       manager._syncToggleButtons();
-      var buttonLoadAiPredict = global_widget.createButton();
-      buttonLoadAiPredict.textContent = "显示AI预测";
-      buttonLoadAiPredict.addEventListener("click", function () {
-        if (window.AIPrediction) {
-          window.AIPrediction.loadLatest(manager);
-        }
-      });
-      var buttonClearAiPredict = global_widget.createButton();
-      buttonClearAiPredict.textContent = "清除AI预测";
-      buttonClearAiPredict.addEventListener("click", function () {
-        if (window.AIPrediction) {
-          window.AIPrediction.clear(manager);
-        }
-      });
-      var buttonDeleteAiPredict = global_widget.createButton();
-      buttonDeleteAiPredict.textContent = "删除AI预测";
-      buttonDeleteAiPredict.addEventListener("click", function () {
-        if (window.AIPrediction) {
-          window.AIPrediction.deleteLatest(manager);
-        }
-      });
     });
     this.widget.chartReady().then(() => {
       this.chart = this.widget.activeChart();

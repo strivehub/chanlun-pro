@@ -41,7 +41,6 @@ var AIPrediction = (function () {
         manager.widget.symbolInterval().interval;
     const container = manager.initChartContainer(symbolKey);
     container.ai_pred_bis = container.ai_pred_bis || [];
-    container.ai_pred_labels = container.ai_pred_labels || [];
     container.ai_pred_levels = container.ai_pred_levels || [];
     return container;
   }
@@ -82,12 +81,6 @@ var AIPrediction = (function () {
     );
   }
 
-  function classLabel(predictionClass) {
-    const probability = Math.round(Number(predictionClass.probability || 0) * 100);
-    const parts = [predictionClass.name + " " + probability + "%"];
-    return parts.join("\n");
-  }
-
   function escapeHtml(value) {
     return String(value || "")
       .replace(/&/g, "&amp;")
@@ -96,6 +89,126 @@ var AIPrediction = (function () {
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
   }
+
+  // ---------- 顶栏下拉菜单（唯一"AI预测"按钮点击展开） ----------
+
+  let menuEl = null;
+
+  function closeMenu() {
+    if (menuEl) {
+      menuEl.remove();
+      menuEl = null;
+      document.removeEventListener("mousedown", onDocMouseDown, true);
+    }
+  }
+
+  function onDocMouseDown(ev) {
+    if (menuEl && !menuEl.contains(ev.target)) closeMenu();
+  }
+
+  // TV iframe 同源：在 iframe document 中按文本找到"AI预测"按钮，
+  // 换算成父页面坐标；找不到时回退到图表容器右上（工具栏下方）
+  function locateTvButton(manager) {
+    try {
+      const host = document.getElementById(
+        "tv_chart_container_" + manager.id
+      );
+      const iframe = host ? host.querySelector("iframe") : null;
+      if (!iframe || !iframe.contentDocument) return null;
+      const fdoc = iframe.contentDocument;
+      const nodes = fdoc.querySelectorAll(
+        ".apply-common-tooltip, button, [role=button]"
+      );
+      let btn = null;
+      for (let i = 0; i < nodes.length; i++) {
+        const el = nodes[i];
+        if (el.offsetParent === null || el.textContent === null) continue;
+        const text = el.textContent.trim();
+        if (text === "AI预测" && el.textContent.length <= 8 && !btn) {
+          // 取最内层匹配，避免容器误命中
+          btn = el;
+        }
+      }
+      if (!btn) return null;
+      const fRect = iframe.getBoundingClientRect();
+      const bRect = btn.getBoundingClientRect();
+      return {
+        left: fRect.left + bRect.left,
+        top: fRect.top + bRect.bottom,
+        right: fRect.right,
+      };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function toggleMenu(manager) {
+    if (menuEl) {
+      closeMenu();
+      return;
+    }
+    const items = [
+      { text: "AI 预测", act: function () { predict(manager); } },
+      { text: "显示预测", act: function () { loadLatest(manager); } },
+      { text: "隐藏预测", act: function () { clear(manager); } },
+      { text: "删除预测", act: function () { deleteLatest(manager); } },
+    ];
+    const menu = document.createElement("div");
+    menu.className = "ai-prediction-menu";
+    menu.style.position = "absolute";
+    menu.style.zIndex = "2000";
+    menu.style.minWidth = "132px";
+    menu.style.padding = "4px";
+    menu.style.background = "rgba(255,255,255,0.97)";
+    menu.style.border = "1px solid rgba(0,0,0,0.12)";
+    menu.style.borderRadius = "6px";
+    menu.style.boxShadow = "0 6px 24px rgba(0,0,0,0.18)";
+    menu.style.fontSize = "13px";
+    menu.style.color = "#1F2933";
+    items.forEach(function (item) {
+      const li = document.createElement("div");
+      li.textContent = item.text;
+      li.style.padding = "7px 14px";
+      li.style.borderRadius = "4px";
+      li.style.cursor = "pointer";
+      li.style.whiteSpace = "nowrap";
+      li.addEventListener("mouseenter", function () {
+        li.style.background = "rgba(64,128,255,0.12)";
+      });
+      li.addEventListener("mouseleave", function () {
+        li.style.background = "transparent";
+      });
+      li.addEventListener("click", function () {
+        closeMenu();
+        item.act();
+      });
+      menu.appendChild(li);
+    });
+    document.body.appendChild(menu);
+
+    const rect = locateTvButton(manager);
+    const vw = window.innerWidth;
+    let left;
+    let top;
+    if (rect) {
+      left = Math.min(rect.left, vw - menu.offsetWidth - 8);
+      top = rect.top + 4;
+    } else {
+      const host = document.getElementById(
+        "tv_chart_container_" + manager.id
+      );
+      const hRect = host ? host.getBoundingClientRect() : null;
+      left = hRect ? hRect.right - menu.offsetWidth - 70 : vw - 200;
+      top = hRect ? hRect.top + 46 : 46;
+    }
+    menu.style.left = Math.max(4, left) + "px";
+    menu.style.top = Math.max(4, top) + "px";
+
+    menuEl = menu;
+    document.addEventListener("mousedown", onDocMouseDown, true);
+  }
+
+  // ---------- 面板（右上折叠详情） ----------
 
   function panelRoot(manager) {
     if (typeof document === "undefined") return null;
@@ -192,7 +305,252 @@ var AIPrediction = (function () {
     container.ai_pred_panel = panel;
   }
 
-  function drawLevel(manager, container, predictionClass, level, index, color) {
+  // ---------- DOM 多行标签层（解决 TV balloon 不换行/截断/重叠） ----------
+  //
+  // 背景：TV balloon 实测不支持换行（\n 被压成一行且长文本截断），
+  // 未来区域多标签互相覆盖。因此预测文字统一改为 TV iframe 内 DOM 标签卡：
+  // 每个分类一张卡（锚定首根笔终点），卡内多行分行列出类名+概率、
+  // 各笔说明与边界文字；相邻卡片重叠时纵向错开（只纵向，不横移锚点）。
+
+  function hexToRgba(hex, alpha) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+    if (!m) return hex;
+    const n = parseInt(m[1], 16);
+    return (
+      "rgba(" +
+      ((n >> 16) & 255) +
+      "," +
+      ((n >> 8) & 255) +
+      "," +
+      (n & 255) +
+      "," +
+      alpha +
+      ")"
+    );
+  }
+
+  function injectLabelStyles(fdoc) {
+    if (fdoc.getElementById("cl-ai-label-styles")) return;
+    const style = fdoc.createElement("style");
+    style.id = "cl-ai-label-styles";
+    style.textContent = `
+.cl-ai-label-card{position:absolute;pointer-events:none;z-index:5;
+  max-width:150px;padding:6px 9px;font-size:11px;line-height:1.6;
+  color:#1F2933;background:rgba(255,255,255,0.9);
+  border:1px solid rgba(0,0,0,0.1);border-left:3px solid #2874A6;
+  border-radius:5px;box-shadow:0 2px 10px rgba(0,0,0,0.12);
+  word-break:break-all;white-space:normal;}
+.cl-ai-label-title{font-weight:700;margin-bottom:2px;}
+`;
+    (fdoc.head || fdoc.documentElement).appendChild(style);
+  }
+
+  function ensureLabelLayer(manager) {
+    let layer = manager._aiLabelLayer;
+    if (layer) return layer;
+    const host = document.getElementById("tv_chart_container_" + manager.id);
+    const iframe = host ? host.querySelector("iframe") : null;
+    if (!iframe || !iframe.contentDocument) return null;
+    const fdoc = iframe.contentDocument;
+    injectLabelStyles(fdoc);
+    const root = fdoc.createElement("div");
+    root.className = "cl-ai-label-root";
+    root.style.position = "absolute";
+    root.style.pointerEvents = "none";
+    root.style.zIndex = "5";
+    root.style.left = "0";
+    root.style.top = "0";
+    root.style.width = "100%";
+    root.style.height = "100%";
+    root.style.overflow = "hidden";
+    fdoc.body.appendChild(root);
+    layer = {
+      iframe: iframe,
+      fdoc: fdoc,
+      root: root,
+      cards: [],
+      api: null,
+      sub: null,
+      onResize: null,
+    };
+    // 平移/缩放实时重定位
+    layer.sub = function () {
+      repositionLabels(manager);
+    };
+    try {
+      manager.chart
+        .onVisibleRangeChanged()
+        .subscribe(null, layer.sub);
+    } catch (e) {
+      console.warn("AI prediction label: subscribe failed", e);
+    }
+    layer.onResize = function () {
+      repositionLabels(manager);
+    };
+    iframe.contentWindow.addEventListener("resize", layer.onResize);
+    manager._aiLabelLayer = layer;
+    return layer;
+  }
+
+  function labelApiFns(manager, layer) {
+    if (layer.api) return layer.api;
+    let ts, ps;
+    try {
+      ts = manager.chart.getTimeScale()._timeScale;
+      ps = manager.chart.chartModel().mainSeries().priceScale();
+    } catch (e) {
+      return null;
+    }
+    layer.api = {
+      x: function (t) {
+        try {
+          return ts.timeToCoordinate(t);
+        } catch (e) {
+          return null;
+        }
+      },
+      y: function (p) {
+        try {
+          return ps.priceToCoordinate(p);
+        } catch (e) {
+          return null;
+        }
+      },
+    };
+    return layer.api;
+  }
+
+  function buildLabelCard(layer, classes, index) {
+    const prediction = classes[index];
+    const color = classColor(prediction, index);
+    const probability = Math.round(
+      Number(prediction.probability || 0) * 100
+    );
+    const el = layer.fdoc.createElement("div");
+    el.className = "cl-ai-label-card";
+    el.style.borderLeftColor = color;
+    let html =
+      '<div class="cl-ai-label-title" style="color:' +
+      escapeHtml(color) +
+      '">' +
+      escapeHtml(prediction.name || "完全分类") +
+      " " +
+      probability +
+      "%</div>";
+    (prediction.bis || []).forEach(function (bi) {
+      if (bi.text) {
+        html += "<div>· " + escapeHtml(bi.text) + "</div>";
+      }
+    });
+    (prediction.levels || []).forEach(function (level) {
+      if (level.text) {
+        html += "<div>— " + escapeHtml(level.text) + "</div>";
+      }
+    });
+    el.innerHTML = html;
+    layer.root.appendChild(el);
+    // 锚点：首根笔终点（笔说明与边界线汇聚处，语义上的"预测起点"）
+    const firstBiEnd =
+      prediction.bis && prediction.bis[0] && prediction.bis[0].points
+        ? prediction.bis[0].points[1]
+        : null;
+    if (!firstBiEnd) {
+      el.remove();
+      return null;
+    }
+    return {
+      el: el,
+      time: firstBiEnd.time,
+      price: firstBiEnd.price,
+      w: el.offsetWidth || 150,
+      h: el.offsetHeight || 40,
+    };
+  }
+
+  function renderLabels(manager, container, classes) {
+    destroyLabelLayer(manager, false);
+    const layer = ensureLabelLayer(manager);
+    if (!layer) return;
+    for (let i = 0; i < classes.length; i++) {
+      const card = buildLabelCard(layer, classes, i);
+      if (card) layer.cards.push(card);
+    }
+    repositionLabels(manager);
+    container.ai_pred_labels_dom = true;
+  }
+
+  function repositionLabels(manager) {
+    const layer = manager._aiLabelLayer;
+    if (!layer || layer.cards.length === 0) return;
+    const api = labelApiFns(manager, layer);
+    if (!api) return;
+    const placed = [];
+    layer.cards.forEach(function (card) {
+      const ax = api.x(card.time);
+      const ay = api.y(card.price);
+      if (ax == null || ay == null) {
+        card.el.style.display = "none";
+        return;
+      }
+      card.el.style.display = "block";
+      let left = Math.round(ax) + 8;
+      let top = Math.round(ay) - card.h / 2;
+      // 边界收缩：不出主 pane 可视区
+      const rootW = layer.root.clientWidth || 800;
+      if (left + card.w > rootW - 4) {
+        left = Math.max(4, rootW - card.w - 4);
+      }
+      // 纵向避让：与已放置卡片相交时向下错开（只纵向，不横移锚点）
+      for (let i = 0; i < placed.length; i++) {
+        const p = placed[i];
+        if (
+          left < p.left + p.w &&
+          left + card.w > p.left &&
+          top < p.top + p.h &&
+          top + card.h > p.top
+        ) {
+          top = p.top + p.h + 6;
+        }
+      }
+      const rootH = layer.root.clientHeight || 400;
+      if (top + card.h > rootH - 4) top = Math.max(4, rootH - card.h - 4);
+      card.el.style.left = left + "px";
+      card.el.style.top = top + "px";
+      placed.push({ left: left, top: top, w: card.w, h: card.h });
+    });
+  }
+
+  function destroyLabelLayer(manager, full) {
+    const layer = manager._aiLabelLayer;
+    if (!layer) return;
+    try {
+      if (layer.sub) {
+        manager.chart.onVisibleRangeChanged().unsubscribe(null, layer.sub);
+      }
+    } catch (e) {
+      /* 忽略反订阅失败 */
+    }
+    if (layer.iframe && layer.iframe.contentWindow && layer.onResize) {
+      layer.iframe.contentWindow.removeEventListener("resize", layer.onResize);
+    }
+    if (layer.root && layer.root.parentNode) {
+      layer.root.parentNode.removeChild(layer.root);
+    }
+    layer.cards = [];
+    layer.root = null;
+    layer.api = null;
+    layer.sub = null;
+    manager._aiLabelLayer = null;
+    if (full) {
+      Object.values(manager.obj_charts || {}).forEach(function (container) {
+        delete container.ai_pred_labels_dom;
+      });
+    }
+  }
+
+  // ---------- 边界线（价格水平参考线，文字并入标签卡分行显示） ----------
+
+  function drawLevel(manager, container, predictionClass, level, color, alpha) {
     if (!level || !level.price) return;
     const firstBi =
       predictionClass.bis &&
@@ -214,7 +572,7 @@ var AIPrediction = (function () {
       ],
       linestyle: level.type === "invalid" ? "2" : "1",
     };
-    const key = JSON.stringify({ classKey: predictionClass.key, level, index });
+    const key = JSON.stringify({ classKey: predictionClass.key, level, color });
     container.ai_pred_levels.push({
       time: startTime,
       key,
@@ -222,27 +580,10 @@ var AIPrediction = (function () {
         color: color,
         linewidth: 1,
         overrides: {
-          transparency: level.type === "invalid" ? 35 : 55,
+          transparency: level.type === "invalid" ? 35 : alpha,
           linestyle: parseInt(line.linestyle) || 1,
         },
       }),
-    });
-    container.ai_pred_labels.push({
-      time: startTime,
-      key: key + "_label",
-      id: ChartUtils.createShape(
-        manager.chart,
-        { time: startTime, price: level.price },
-        {
-          shape: "text",
-          text: level.text || level.type || "分类边界",
-          overrides: {
-            color: color,
-            textColor: color,
-            fontsize: 11,
-          },
-        }
-      ),
     });
   }
 
@@ -264,6 +605,8 @@ var AIPrediction = (function () {
           points: bi.points,
           linestyle: bi.linestyle || "2",
         };
+        // 笔/路径线用 TV shape 画；文字标签由 DOM 标签层分行显示（勿用 balloon：
+        // TV balloon 不换行且长文本截断，多标签重叠）
         container.ai_pred_bis.push({
           time: bi.points[0].time,
           key,
@@ -276,46 +619,24 @@ var AIPrediction = (function () {
             },
           }),
         });
-
-        const endPoint = bi.points[1];
-        const labelText =
-          bi.text ||
-          classLabel(prediction);
-        try {
-          container.ai_pred_labels.push({
-            time: endPoint.time,
-            key: key + "_label",
-            id: ChartUtils.createShape(manager.chart, endPoint, {
-              shape: "balloon",
-              text: labelText,
-              overrides: {
-                markerColor: color,
-                backgroundColor: color,
-                textColor: "#FFFFFF",
-                transparency: 65,
-                backgroundTransparency: 65,
-                fontsize: 12,
-              },
-            }),
-          });
-        } catch (e) {
-          console.warn("Failed to draw AI prediction label:", e);
-        }
       });
-      (prediction.levels || []).forEach(function (level, levelIndex) {
-        drawLevel(manager, container, prediction, level, levelIndex, color);
+      (prediction.levels || []).forEach(function (level) {
+        drawLevel(manager, container, prediction, level, color, alpha);
       });
     });
+    renderLabels(manager, container, classes);
   }
 
   function clear(manager) {
-    if (!manager || !manager.obj_charts) return;
+    if (!manager) return;
+    closeMenu();
+    // DOM 标签层整体移除（含 iframe 内事件反订阅）
+    destroyLabelLayer(manager, true);
+    if (!manager.obj_charts) return;
     Object.values(manager.obj_charts).forEach(function (container) {
       removeItems(manager, container.ai_pred_bis || []);
-      removeItems(manager, container.ai_pred_labels || []);
       removeItems(manager, container.ai_pred_levels || []);
       container.ai_pred_bis = [];
-      container.ai_pred_labels = [];
       container.ai_pred_levels = [];
       if (container.ai_pred_panel) {
         container.ai_pred_panel.remove();
@@ -436,6 +757,7 @@ var AIPrediction = (function () {
     clear,
     deleteLatest,
     draw,
+    toggleMenu,
   };
 })();
 
