@@ -13,21 +13,23 @@ class ZiXuan:
     自选池功能
     """
 
-    def __init__(self, market_type):
+    def __init__(self, market_type, user_id: int = 0):
         """
         初始化
+        :param user_id: 所属用户 id（0 表示无主数据，仅用于后台任务）
         """
         self.market_type = market_type
+        self.user_id = user_id
         self.zixuan_list = self.get_zx_groups()
 
         self.zx_names = [_zx["name"] for _zx in self.zixuan_list]
 
     def get_zx_groups(self):
         # 获取自选分组（首位固定返回虚拟分组"全部"：聚合所有分组的标的，不落库）
-        zx_groups = db.zx_get_groups(self.market_type)
+        zx_groups = db.zx_get_groups(self.market_type, user_id=self.user_id)
         if len(zx_groups) == 0:
-            db.zx_add_group(self.market_type, "我的关注")
-            zx_groups = db.zx_get_groups(self.market_type)
+            db.zx_add_group(self.market_type, "我的关注", user_id=self.user_id)
+            zx_groups = db.zx_get_groups(self.market_type, user_id=self.user_id)
         # 虚拟分组"全部"固定首位、无颜色
         return [{"name": ZX_GROUP_ALL, "color": ""}] + [
             {"name": _g.zx_group, "color": _g.zx_color or ""} for _g in zx_groups
@@ -38,7 +40,7 @@ class ZiXuan:
             return False
         if zx_group_name in [_z["name"] for _z in self.zixuan_list]:
             return False
-        db.zx_add_group(self.market_type, zx_group_name)
+        db.zx_add_group(self.market_type, zx_group_name, user_id=self.user_id)
         self.zixuan_list = self.get_zx_groups()
         self.zx_names = [_zx["name"] for _zx in self.zixuan_list]
         return True
@@ -47,7 +49,7 @@ class ZiXuan:
         if zx_group_name in [ZX_GROUP_ALL, "我的关注"]:
             return False
         self.clear_zx_stocks(zx_group_name)
-        db.zx_del_group(self.market_type, zx_group_name)
+        db.zx_del_group(self.market_type, zx_group_name, user_id=self.user_id)
         self.zixuan_list = self.get_zx_groups()
         self.zx_names = [_zx["name"] for _zx in self.zixuan_list]
         return True
@@ -64,7 +66,9 @@ class ZiXuan:
             return True
         if new_zx_group_name in [_z["name"] for _z in self.zixuan_list]:
             return False
-        db.zx_rename_group(self.market_type, zx_group_name, new_zx_group_name)
+        db.zx_rename_group(
+            self.market_type, zx_group_name, new_zx_group_name, user_id=self.user_id
+        )
         self.zixuan_list = self.get_zx_groups()
         self.zx_names = [_zx["name"] for _zx in self.zixuan_list]
         return True
@@ -77,7 +81,9 @@ class ZiXuan:
             return False
         if zx_group_name not in self.zx_names:
             return False
-        db.zx_update_group_color(self.market_type, zx_group_name, color or "")
+        db.zx_update_group_color(
+            self.market_type, zx_group_name, color or "", user_id=self.user_id
+        )
         self.zixuan_list = self.get_zx_groups()
         return True
 
@@ -92,7 +98,9 @@ class ZiXuan:
             return False
         if direction not in ["up", "down"]:
             return False
-        db.zx_move_group(self.market_type, zx_group_name, direction)
+        db.zx_move_group(
+            self.market_type, zx_group_name, direction, user_id=self.user_id
+        )
         self.zixuan_list = self.get_zx_groups()
         self.zx_names = [_zx["name"] for _zx in self.zixuan_list]
         return True
@@ -106,7 +114,9 @@ class ZiXuan:
             return False
         if set(group_names) != set(self.zx_names) - {ZX_GROUP_ALL}:
             return False
-        db.zx_reorder_groups(self.market_type, list(group_names))
+        db.zx_reorder_groups(
+            self.market_type, list(group_names), user_id=self.user_id
+        )
         self.zixuan_list = self.get_zx_groups()
         self.zx_names = [_zx["name"] for _zx in self.zixuan_list]
         return True
@@ -146,7 +156,7 @@ class ZiXuan:
             return list(stocks.values())
         if zx_group not in self.zx_names:
             return []
-        stocks = db.zx_get_group_stocks(self.market_type, zx_group)
+        stocks = db.zx_get_group_stocks(self.market_type, zx_group, user_id=self.user_id)
         return [
             {
                 "code": _stock.stock_code,
@@ -196,7 +206,14 @@ class ZiXuan:
             except Exception:
                 pass
         db.zx_add_group_stock(
-            self.market_type, zx_group, code, name, memo, color, location
+            self.market_type,
+            zx_group,
+            code,
+            name,
+            memo,
+            color,
+            location,
+            user_id=self.user_id,
         )
         return True
 
@@ -206,7 +223,7 @@ class ZiXuan:
         """
         if zx_group == ZX_GROUP_ALL:
             return False
-        db.zx_del_group_stock(self.market_type, zx_group, code)
+        db.zx_del_group_stock(self.market_type, zx_group, code, user_id=self.user_id)
         # 级联擦除：删标的后该标的的全部备注 AI 分析记录（含自增强历史）一并删除。
         # 但若该标的仍存在于其他分组，AI 分析记录跨组共享（查询按 code 不分组），
         # 保留记录避免影响其他分组的历史查看；仅当标的不再属于任何分组时才擦除。
@@ -215,7 +232,9 @@ class ZiXuan:
             try:
                 from chanlun.tools.ai_memo import delete_memo_all_group_analyses
 
-                delete_memo_all_group_analyses(self.market_type, code)
+                delete_memo_all_group_analyses(
+                    self.market_type, code, user_id=self.user_id
+                )
             except Exception as e:  # noqa: BLE001
                 fun.get_logger().error(f"删除备注AI分析记录失败 {code}：{e}")
         return True
@@ -226,7 +245,9 @@ class ZiXuan:
         """
         if zx_group == ZX_GROUP_ALL:
             return False
-        db.zx_update_stock_color(self.market_type, zx_group, code, color)
+        db.zx_update_stock_color(
+            self.market_type, zx_group, code, color, user_id=self.user_id
+        )
         return True
 
     def rename_stock(self, zx_group, code, rename):
@@ -235,7 +256,9 @@ class ZiXuan:
         """
         if zx_group == ZX_GROUP_ALL:
             return False
-        db.zx_update_stock_name(self.market_type, zx_group, code, rename)
+        db.zx_update_stock_name(
+            self.market_type, zx_group, code, rename, user_id=self.user_id
+        )
         return True
 
     def memo_stock(self, zx_group, code, memo):
@@ -249,7 +272,9 @@ class ZiXuan:
         if not groups:
             return False
         for _g in groups:
-            db.zx_update_stock_memo(self.market_type, _g, code, memo)
+            db.zx_update_stock_memo(
+            self.market_type, _g, code, memo, user_id=self.user_id
+        )
         return True
 
     def sort_top_stock(self, zx_group, code):
@@ -258,7 +283,7 @@ class ZiXuan:
         """
         if zx_group == ZX_GROUP_ALL:
             return False
-        db.zx_stock_sort_top(self.market_type, zx_group, code)
+        db.zx_stock_sort_top(self.market_type, zx_group, code, user_id=self.user_id)
         return True
 
     def sort_bottom_stock(self, zx_group, code):
@@ -267,7 +292,9 @@ class ZiXuan:
         """
         if zx_group == ZX_GROUP_ALL:
             return False
-        db.zx_stock_sort_bottom(self.market_type, zx_group, code)
+        db.zx_stock_sort_bottom(
+            self.market_type, zx_group, code, user_id=self.user_id
+        )
         return True
 
     def clear_zx_stocks(self, zx_group):
@@ -278,14 +305,16 @@ class ZiXuan:
         if zx_group == ZX_GROUP_ALL:
             return False
         codes = [_s["code"] for _s in self.zx_stocks(zx_group)]
-        db.zx_clear_by_group(self.market_type, zx_group)
+        db.zx_clear_by_group(self.market_type, zx_group, user_id=self.user_id)
         try:
             from chanlun.tools.ai_memo import delete_memo_all_group_analyses
 
             for code in codes:
                 rest = [_g["zx_name"] for _g in self.query_code_zx_names(code)]
                 if not rest:
-                    delete_memo_all_group_analyses(self.market_type, code)
+                    delete_memo_all_group_analyses(
+                        self.market_type, code, user_id=self.user_id
+                    )
         except Exception as e:  # noqa: BLE001
             fun.get_logger().error(f"清空分组删除备注AI分析记录失败：{e}")
         return True
@@ -294,7 +323,7 @@ class ZiXuan:
         """
         查询代码所在的自选分组
         """
-        exists_group = db.zx_query_group_by_code(self.market_type, code)
+        exists_group = db.zx_query_group_by_code(self.market_type, code, user_id=self.user_id)
         res_zx_group = [
             {
                 "zx_name": _g["name"],

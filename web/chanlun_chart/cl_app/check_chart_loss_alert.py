@@ -1,8 +1,10 @@
 import json
 import traceback
 
+from sqlalchemy import or_
+
 from chanlun.base import Market
-from chanlun.db import TableByTVCharts, db
+from chanlun.db import TableByTVCharts, TableByUser, db
 from chanlun.exchange import get_exchange
 from chanlun.fun import get_logger
 from chanlun.utils import send_fs_msg
@@ -62,7 +64,26 @@ def get_stop_loss_lines() -> list[dict]:
     results: list[dict] = []
     try:
         with db.Session() as session:
-            charts: list[TableByTVCharts] = session.query(TableByTVCharts).all()
+            # ISO-R10：跳过被停用用户的图表（冻结用户不再巡检报警）；
+            # 无归属用户的存量图表保持原行为继续巡检
+            charts: list[TableByTVCharts] = (
+                session.query(TableByTVCharts)
+                .outerjoin(
+                    TableByUser, TableByTVCharts.user_id == TableByUser.id
+                )
+                .filter(
+                    or_(
+                        TableByUser.id.is_(None),
+                        TableByUser.is_active.is_(True),
+                    )
+                )
+                .all()
+            )
+            # 归属用户名（报警时注明图表所属用户）
+            usernames: dict = {
+                u.id: u.username
+                for u in session.query(TableByUser).all()
+            }
     except Exception as e:
         logger.error(f"Failed to query charts from database: {e}")
         return results
@@ -74,6 +95,8 @@ def get_stop_loss_lines() -> list[dict]:
         except (json.JSONDecodeError, TypeError) as e:
             logger.warning(f"Failed to parse chart content (id={chart.id}): {e}")
             continue
+        # 图表归属用户名（ISO-R10：报警注明归属）
+        chart_owner = usernames.get(getattr(chart, "user_id", None), "")
 
         # 第二层 JSON 解析 content 中的 content 属性
         inner_content = content_data.get("content")
@@ -137,6 +160,7 @@ def get_stop_loss_lines() -> list[dict]:
                 {
                     "chart_id": chart.id,
                     "chart_name": chart.name,
+                    "chart_owner": chart_owner,
                     "market": market,
                     "code": code,
                     "stop_price": float(stop_price),
@@ -207,12 +231,16 @@ def check_and_alert():
                 alert_prefix = "【做空止损报警】"
 
             if triggered:
+                owner_line = (
+                    f"所属用户: {sl['chart_owner']}\n" if sl.get("chart_owner") else ""
+                )
                 msg = (
                     f"{alert_prefix}{sl['symbol']}:{stock['name']}\n"
                     f"止损价格: {stop_price:.2f}\n"
                     f"当前价格: {current_price:.2f}\n"
                     f"偏离幅度: {loss_pct:.2f}%\n"
-                    f"图表: {sl['chart_name']}"
+                    f"图表: {sl['chart_name']}\n"
+                    f"{owner_line}"
                 )
                 market_value = market.value
                 alert_msgs.setdefault(market_value, []).append(msg)

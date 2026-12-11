@@ -9,9 +9,9 @@
 import json
 
 from flask import Blueprint, jsonify, request
-from flask_login import login_required
+from flask_login import current_user, login_required
 
-from chanlun.db import TV_STORAGE_USER_ID, db
+from chanlun.db import db
 
 tv_storage_bp = Blueprint("tv_storage", __name__, url_prefix="/tv/storage")
 
@@ -29,6 +29,11 @@ def _ok(data=None):
 
 def _error(message, status_code=400):
     return jsonify({"status": "error", "message": message}), status_code
+
+
+def _uid():
+    """TV 存储归属用户：当前登录用户真实 id（布局/绘图/模板均按用户隔离）"""
+    return current_user.user_id
 
 
 def _client_id():
@@ -66,7 +71,7 @@ def list_charts():
     if not client_id:
         return _error("client 不能为空")
 
-    charts = db.tv_storage_list_charts(client_id, TV_STORAGE_USER_ID)
+    charts = db.tv_storage_list_charts(client_id, _uid())
     return _ok(
         [
             {
@@ -103,7 +108,7 @@ def save_chart():
 
     saved_id = db.tv_storage_save_chart(
         client_id,
-        TV_STORAGE_USER_ID,
+        _uid(),
         chart_id,
         body.get("name") or "",
         body.get("symbol") or "",
@@ -121,7 +126,7 @@ def get_chart_content(chart_id):
     if not client_id:
         return _error("client 不能为空")
 
-    content = db.tv_storage_get_chart_content(client_id, TV_STORAGE_USER_ID, chart_id)
+    content = db.tv_storage_get_chart_content(client_id, _uid(), chart_id)
     if content is None:
         return _error("布局不存在", 404)
     return _ok({"content": content})
@@ -135,7 +140,7 @@ def delete_chart(chart_id):
         return _error("client 不能为空")
 
     # 不存在也返回 ok（幂等），并连带删除该布局绘图
-    db.tv_storage_delete_chart(client_id, TV_STORAGE_USER_ID, chart_id)
+    db.tv_storage_delete_chart(client_id, _uid(), chart_id)
     return _ok(None)
 
 
@@ -146,7 +151,7 @@ def migration_status():
     if not client_id:
         return _error("client 不能为空")
 
-    return _ok(db.tv_storage_migration_status(client_id, TV_STORAGE_USER_ID))
+    return _ok(db.tv_storage_migration_status(client_id, _uid()))
 
 
 # ----------------------------------------------------------------------
@@ -155,7 +160,7 @@ def migration_status():
 @tv_storage_bp.route("/study_templates", methods=["GET"])
 @login_required
 def list_study_templates():
-    names = db.tv_storage_list_study_templates(TV_STORAGE_USER_ID)
+    names = db.tv_storage_list_study_templates(_uid())
     return _ok([{"name": name} for name in names])
 
 
@@ -166,7 +171,7 @@ def get_study_template_content():
     if not name:
         return _error("name 不能为空")
 
-    content = db.tv_storage_get_study_template_content(TV_STORAGE_USER_ID, name)
+    content = db.tv_storage_get_study_template_content(_uid(), name)
     if content is None:
         return _error("模板不存在", 404)
     return _ok({"name": name, "content": content})
@@ -180,7 +185,7 @@ def save_study_template():
     if not name:
         return _error("name 不能为空")
 
-    db.tv_storage_save_study_template(TV_STORAGE_USER_ID, name, body.get("content"))
+    db.tv_storage_save_study_template(_uid(), name, body.get("content"))
     return _ok(None)
 
 
@@ -191,7 +196,7 @@ def delete_study_template():
     if not name:
         return _error("name 不能为空")
 
-    if not db.tv_storage_delete_study_template(TV_STORAGE_USER_ID, name):
+    if not db.tv_storage_delete_study_template(_uid(), name):
         return _error("模板不存在", 404)
     return _ok(None)
 
@@ -206,7 +211,7 @@ def list_drawing_templates():
     if not tool:
         return _error("tool 不能为空")
 
-    names = db.tv_storage_list_drawing_templates(TV_STORAGE_USER_ID, tool)
+    names = db.tv_storage_list_drawing_templates(_uid(), tool)
     return _ok([{"name": name} for name in names])
 
 
@@ -218,7 +223,7 @@ def get_drawing_template_content():
     if not tool or not name:
         return _error("tool/name 不能为空")
 
-    content = db.tv_storage_get_drawing_template_content(TV_STORAGE_USER_ID, tool, name)
+    content = db.tv_storage_get_drawing_template_content(_uid(), tool, name)
     if content is None:
         return _error("模板不存在", 404)
     return _ok({"name": name, "content": content})
@@ -234,7 +239,7 @@ def save_drawing_template():
         return _error("tool/name 不能为空")
 
     db.tv_storage_save_drawing_template(
-        TV_STORAGE_USER_ID, tool, name, body.get("content")
+        _uid(), tool, name, body.get("content")
     )
     return _ok(None)
 
@@ -247,7 +252,7 @@ def delete_drawing_template():
     if not tool or not name:
         return _error("tool/name 不能为空")
 
-    if not db.tv_storage_delete_drawing_template(TV_STORAGE_USER_ID, tool, name):
+    if not db.tv_storage_delete_drawing_template(_uid(), tool, name):
         return _error("模板不存在", 404)
     return _ok(None)
 
@@ -258,7 +263,7 @@ def delete_drawing_template():
 @tv_storage_bp.route("/chart_templates", methods=["GET"])
 @login_required
 def list_chart_templates():
-    names = db.tv_storage_list_chart_templates(TV_STORAGE_USER_ID)
+    names = db.tv_storage_list_chart_templates(_uid())
     return _ok([{"name": name} for name in names])
 
 
@@ -269,7 +274,7 @@ def get_chart_template_content():
     if not name:
         return _error("name 不能为空")
 
-    content = db.tv_storage_get_chart_template_content(TV_STORAGE_USER_ID, name)
+    content = db.tv_storage_get_chart_template_content(_uid(), name)
     if content is None:
         return _error("模板不存在", 404)
     return _ok({"name": name, "content": content})
@@ -283,7 +288,7 @@ def save_chart_template():
     if not name:
         return _error("name 不能为空")
 
-    db.tv_storage_save_chart_template(TV_STORAGE_USER_ID, name, body.get("content"))
+    db.tv_storage_save_chart_template(_uid(), name, body.get("content"))
     return _ok(None)
 
 
@@ -294,7 +299,7 @@ def delete_chart_template():
     if not name:
         return _error("name 不能为空")
 
-    if not db.tv_storage_delete_chart_template(TV_STORAGE_USER_ID, name):
+    if not db.tv_storage_delete_chart_template(_uid(), name):
         return _error("模板不存在", 404)
     return _ok(None)
 
@@ -315,7 +320,7 @@ def load_line_tools():
 
     data = db.tv_storage_load_line_tools(
         client_id,
-        TV_STORAGE_USER_ID,
+        _uid(),
         layout_id,
         chart_id=_int_value(request.args.get("chart_id"), 0),
         symbol=request.args.get("symbol") or None,
@@ -345,7 +350,7 @@ def save_line_tools():
 
     data = db.tv_storage_save_line_tools(
         client_id,
-        TV_STORAGE_USER_ID,
+        _uid(),
         str(layout_id),
         _int_value(body.get("chart_id"), 0),
         _normalize_sharing_mode(body.get("sharing_mode")),

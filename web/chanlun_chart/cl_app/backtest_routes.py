@@ -2,7 +2,7 @@ import random
 import uuid
 
 from flask import render_template, request, session
-from flask_login import login_required
+from flask_login import current_user, login_required
 
 from chanlun import cl, fun
 from chanlun.base import Market
@@ -303,7 +303,10 @@ def register_backtest_routes(app):
         session_id = session.get("bt_session_id")
 
         # 同一会话重复提交（网络重试/多次触发）直接返回已保存记录
-        saved_id = db.backtest_record_id_by_session(session_key)
+        # （ISO-R2：携带当前用户过滤，防止探测他人 session_key）
+        saved_id = db.backtest_record_id_by_session(
+            session_key, user_id=current_user.user_id
+        )
         if saved_id is not None:
             return {"ok": True, "record_id": saved_id, "duplicate": True}
 
@@ -404,6 +407,7 @@ def register_backtest_routes(app):
             "start_pos": start_pos,
             "end_pos": end_pos,
             "total_bars": len(klines),
+            "user_id": current_user.user_id,  # ISO-R2：记录归属当前用户
         }
 
         try:
@@ -426,19 +430,23 @@ def register_backtest_routes(app):
     @app.route("/backtest/records")
     @login_required
     def backtest_records():
-        """回测学习记录列表与统计"""
-        records = db.backtest_record_list(limit=BACKTEST_RECORD_LIST_LIMIT)
+        """回测学习记录列表与统计（ISO-R2：仅本人数据）"""
+        records = db.backtest_record_list(
+            limit=BACKTEST_RECORD_LIST_LIMIT, user_id=current_user.user_id
+        )
         return {
             "ok": True,
-            "stats": db.backtest_record_stats(),
+            "stats": db.backtest_record_stats(user_id=current_user.user_id),
             "data": [_bt_record_to_dict(record) for record in records],
         }
 
     @app.route("/backtest/records/<int:record_id>")
     @login_required
     def backtest_record_detail(record_id: int):
-        """单条回测记录与交易明细"""
-        record, trades = db.backtest_record_get(record_id)
+        """单条回测记录与交易明细（ISO-R2：仅本人记录，跨用户按不存在处理）"""
+        record, trades = db.backtest_record_get(
+            record_id, user_id=current_user.user_id
+        )
         if record is None:
             return {"ok": False, "msg": "回测记录不存在"}
         return {

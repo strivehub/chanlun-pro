@@ -86,6 +86,21 @@ def resolve_ai_config(config_module=config) -> AIConfig:
     return AIConfig(provider=provider, api_url=api_url, api_key=api_key, model=model)
 
 
+def _extract_usage(response) -> dict | None:
+    """从 OpenAI 兼容响应提取 token 用量；服务商未返回 usage 时容错为 None"""
+    usage = getattr(response, "usage", None)
+    if usage is None:
+        return None
+    total = getattr(usage, "total_tokens", None)
+    if total is None:
+        return None
+    return {
+        "prompt_tokens": getattr(usage, "prompt_tokens", 0) or 0,
+        "completion_tokens": getattr(usage, "completion_tokens", 0) or 0,
+        "total_tokens": total,
+    }
+
+
 def request_ai_model(
     prompt: str,
     *,
@@ -155,17 +170,25 @@ def request_ai_model(
                 "ok": False,
                 "msg": f"**[OpenAI API 错误]**: {refusal}",
                 "model": ai_config.model,
+                "usage": None,
             }
-        return {"ok": True, "msg": content, "model": ai_config.model}
+        return {
+            "ok": True,
+            "msg": content,
+            "model": ai_config.model,
+            "usage": _extract_usage(response),
+        }
     except openai.OpenAIError as oe:
         return {
             "ok": False,
             "msg": f"**[OpenAI API 错误]**: {str(oe)}",
             "model": ai_config.model,
+            "usage": None,
         }
     except Exception as e:
         return {
             "ok": False,
             "msg": f"**[系统异常]**: {str(e)}",
             "model": ai_config.model,
+            "usage": None,
         }

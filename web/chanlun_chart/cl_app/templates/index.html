@@ -35,6 +35,19 @@
       type="text/javascript"
       src="{{ url_for('static', filename='datafeeds/udf/dist/bundle.js') }}?version=1.2.0"></script>
     {% include 'dark.html' %}
+    <script>
+      // 会话失效（闲置/绝对超时/被踢/重启）全局处理：跳转登录页
+      $(document).ajaxError(function (event, xhr) {
+        if (xhr && xhr.status === 401) {
+          try {
+            var r = JSON.parse(xhr.responseText);
+            if (r && r.action === "session_expired") {
+              location.href = "/login";
+            }
+          } catch (e) { /* 非 JSON 响应忽略 */ }
+        }
+      });
+    </script>
   </head>
 
   <body>
@@ -76,6 +89,24 @@
                   <i class="layui-icon layui-icon-shrink-right"></i>
                 </div>
               </div>
+            </div>
+            <div
+              id="topbar-user"
+              style="
+                margin: -6px 0 6px 0;
+                font-size: 12px;
+                line-height: 22px;
+                display: flex;
+                align-items: center;
+                flex-wrap: wrap;
+                gap: 4px;
+              ">
+              <i class="layui-icon layui-icon-username"></i>
+              <span>{{ current_username }}</span>
+              <span
+                class="layui-badge{% if current_level == 'plus_vip' %} layui-bg-blue{% elif current_level == 'vip' %} layui-bg-green{% elif current_is_admin %} layui-bg-red{% else %} layui-bg-gray{% endif %}"
+                >{% if current_is_admin %}管理员{% else %}{{ current_level }}{% endif %}</span
+              >
             </div>
             <hr class="layui-border-red" />
             <form
@@ -406,12 +437,14 @@
         dropdown.render({
           elem: "#toggle-menu",
           data: [
+            {% if current_is_admin %}
             {
               title: "缠论配置项",
               templet:
                 '<div><i class="layui-icon layui-icon-set"></i> <span>缠论配置项</span></div>',
               id: 1,
             },
+            {% endif %}
             {
               title: "自选组管理",
               templet:
@@ -492,6 +525,7 @@
                 '<div><i class="layui-icon layui-icon-about"></i> <span>指标说明</span></div>',
               id: 10,
             },
+            {% if current_is_admin %}
             {
               title: "缓存管理",
               templet:
@@ -503,6 +537,25 @@
               templet:
                 '<div><i class="layui-icon layui-icon-component"></i> <span>系统设置（飞书/代理/AI）</span></div>',
               id: 13,
+            },
+            {
+              title: "用户管理",
+              templet:
+                '<div><i class="layui-icon layui-icon-group"></i> <span>用户管理</span></div>',
+              id: 14,
+            },
+            {% endif %}
+            {
+              title: "我的账户",
+              templet:
+                '<div><i class="layui-icon layui-icon-username"></i> <span>我的账户</span></div>',
+              id: 15,
+            },
+            {
+              title: "退出登录",
+              templet:
+                '<div><i class="layui-icon layui-icon-close"></i> <span>退出登录</span></div>',
+              id: 16,
             },
             {
               title: "切换主题",
@@ -606,6 +659,12 @@
                 anim: 1,
                 fixed: true, // 不固定
               });
+            } else if (item.title === "用户管理") {
+              window.open("/admin", "_blank");
+            } else if (item.title === "我的账户") {
+              window.open("/me", "_blank");
+            } else if (item.title === "退出登录") {
+              location.href = "/logout";
             }
           },
         });

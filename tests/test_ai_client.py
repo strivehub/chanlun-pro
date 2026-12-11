@@ -92,7 +92,12 @@ def test_request_ai_model_uses_openai_compatible_client():
         max_tokens=2048,
     )
 
-    assert result == {"ok": True, "msg": "AI response", "model": "model-a"}
+    assert result == {
+        "ok": True,
+        "msg": "AI response",
+        "model": "model-a",
+        "usage": None,  # FakeClient 的 mock 响应不带 usage，容错为 None
+    }
     assert clients[0].api_key == "key"
     assert clients[0].base_url == "https://example.test/v1"
     assert clients[0].chat.completions.kwargs == {

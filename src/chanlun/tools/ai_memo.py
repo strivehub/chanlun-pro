@@ -56,8 +56,9 @@ class AIMemoAnalyse:
 
     PROMPT_VERSION = PROMPT_VERSION
 
-    def __init__(self, market: str):
+    def __init__(self, market: str, user_id: int = 0):
         self.market = market
+        self.user_id = user_id  # 所属用户（配额检查/流水/记录归属）
         self.ex = get_exchange(market=Market(self.market))
         self.log = fun.get_logger()
 
@@ -216,6 +217,7 @@ class AIMemoAnalyse:
                     .filter(
                         TableByAIMemoAnalyse.market == self.market,
                         TableByAIMemoAnalyse.stock_code == code,
+                        TableByAIMemoAnalyse.user_id == self.user_id,
                     )
                     .order_by(TableByAIMemoAnalyse.dt.desc())
                     .limit(HISTORY_INJECT_COUNT)
@@ -290,6 +292,12 @@ class AIMemoAnalyse:
         返回 {"ok", "msg"（展示版，已剥离JSON块）, "record_id"}
         """
         from chanlun.db import TableByAIMemoAnalyse, db
+        from chanlun.ai_quota import check_ai_quota, record_ai_usage
+
+        # 配额检查（等级/有效期/次数/额度）；无 user 上下文或超限直接拒
+        allowed, reason = check_ai_quota(db, self.user_id)
+        if not allowed:
+            return {"ok": False, "msg": reason}
 
         # 先去重再截断到 3 项（超传兜底），为空回退默认日线
         frequencies = list(dict.fromkeys(f for f in (frequencies or []) if f))[:3]
@@ -335,10 +343,14 @@ class AIMemoAnalyse:
                 entry=d["entry"],
                 stop_loss=d["stop_loss"],
                 target=d["target"],
+                user_id=self.user_id,
             )
             session.add(record)
             session.commit()
             record_id = record.id
+
+        # token 用量流水（vip 计日次 / plus_vip 计月额度）
+        record_ai_usage(db, self.user_id, "memo", res["model"], res.get("usage"))
 
         return {
             "ok": True,
@@ -360,6 +372,7 @@ class AIMemoAnalyse:
                 .filter(
                     TableByAIMemoAnalyse.market == self.market,
                     TableByAIMemoAnalyse.stock_code == code,
+                    TableByAIMemoAnalyse.user_id == self.user_id,
                 )
                 .order_by(TableByAIMemoAnalyse.dt.desc())
                 .limit(limit)
@@ -444,44 +457,48 @@ class AIMemoAnalyse:
         return stats
 
 
-def delete_memo_analyses(market: str, zx_group: str, code: str) -> int:
+def delete_memo_analyses(
+    market: str, zx_group: str, code: str, user_id: int = None
+) -> int:
     """
     级联擦除：删除自选标的时清掉该 (market, zx_group, code) 的全部备注分析记录。
+    user_id 非 None 时仅删该用户的记录（多用户隔离），None 表示不过滤。
     返回删除条数。用户要求"所有涉及的信息都擦除"（AI 自增强数据的隐私边界）。
     """
     from chanlun.db import TableByAIMemoAnalyse, db
 
     with db.Session() as session:
-        deleted = (
-            session.query(TableByAIMemoAnalyse)
-            .filter(
-                TableByAIMemoAnalyse.market == market,
-                TableByAIMemoAnalyse.zx_group == zx_group,
-                TableByAIMemoAnalyse.stock_code == code,
-            )
-            .delete()
+        q = session.query(TableByAIMemoAnalyse).filter(
+            TableByAIMemoAnalyse.market == market,
+            TableByAIMemoAnalyse.zx_group == zx_group,
+            TableByAIMemoAnalyse.stock_code == code,
         )
+        if user_id is not None:
+            q = q.filter(TableByAIMemoAnalyse.user_id == user_id)
+        deleted = q.delete()
         session.commit()
     return deleted
 
 
-def delete_memo_all_group_analyses(market: str, code: str) -> int:
+def delete_memo_all_group_analyses(
+    market: str, code: str, user_id: int = None
+) -> int:
     """
     全组擦除：标的不再属于任何分组时，清掉该 (market, code) 的全部备注分析记录
     （含历史组名下的记录——AI 分析跨组共享后，隐私擦除须按标的整清）。
-    返回删除条数。
+    user_id 非 None 时仅删该用户的记录（不同用户自选同一标的时互不影响），
+    None 表示不过滤。返回删除条数。
     """
     from chanlun.db import TableByAIMemoAnalyse, db
 
     with db.Session() as session:
-        deleted = (
-            session.query(TableByAIMemoAnalyse)
-            .filter(
-                TableByAIMemoAnalyse.market == market,
-                TableByAIMemoAnalyse.stock_code == code,
-            )
-            .delete()
+        q = session.query(TableByAIMemoAnalyse).filter(
+            TableByAIMemoAnalyse.market == market,
+            TableByAIMemoAnalyse.stock_code == code,
         )
+        if user_id is not None:
+            q = q.filter(TableByAIMemoAnalyse.user_id == user_id)
+        deleted = q.delete()
         session.commit()
     return deleted
 

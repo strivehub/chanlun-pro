@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}" />
     <script type="text/javascript" src="{{ url_for('static', filename='layui.js') }}"></script>
     <script type="text/javascript" src="{{ url_for('static', filename='jquery-3.7.0.min.js') }}"></script>
+    <script type="text/javascript" src="{{ url_for('static', filename='js/admin_reauth.js') }}"></script>
     {% include 'dark.html' %}
 </head>
 
@@ -194,14 +195,8 @@
                 const layer = layui.layer;
                 // 提交事件
                 form.on('submit(setting_save)', function (data) {
-                    // data = form.val('setting_form');
-                    console.log(data.field);
-                    $.ajax({
-                        type: "POST",
-                        url: "/setting/save",
-                        data: data.field,
-                        dataType: 'json',
-                        traditional: true,
+                    // 敏感操作：需管理员 5 分钟内二次认证（自动弹密码框重试）
+                    postWithReauth("/setting/save", data.field, {
                         success: function (result) {
                             if (result['ok'] === true) {
                                 layer.msg('配置保存成功');

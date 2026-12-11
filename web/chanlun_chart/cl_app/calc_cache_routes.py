@@ -14,23 +14,25 @@ from flask_login import login_required
 from chanlun.calc_cache import get_calc_store
 from chanlun.cl_utils import query_cl_chart_config
 
+from .auth_utils import admin_required
+
 
 def register_clcalc_routes(app, calc_tasks):
     """
-    注册缠论计算缓存管理页路由
-
-    :param app: Flask app
-    :param calc_tasks: CalcTasks 实例（create_app 中创建）
+    注册缠论计算缓存管理页路由（R4：全部收敛到 admin——
+    缓存管理影响全局计算基础设施，非管理员仅可读看板数据不可操作）
     """
 
     @app.route("/clcalc/page")
     @login_required
+    @admin_required
     def clcalc_page():
         """缓存管理页"""
         return render_template("calc_cache.html")
 
     @app.route("/clcalc/status")
     @login_required
+    @admin_required
     def clcalc_status():
         """总览状态：CalcStore 可用性 / 预热开关 / 统计"""
         store = get_calc_store()
@@ -49,6 +51,7 @@ def register_clcalc_routes(app, calc_tasks):
 
     @app.route("/clcalc/caches")
     @login_required
+    @admin_required  # R4：缓存管理收敛到管理员
     def clcalc_caches():
         """缓存条目状态列表（可按代码过滤）"""
         store = get_calc_store()
@@ -59,6 +62,7 @@ def register_clcalc_routes(app, calc_tasks):
 
     @app.route("/clcalc/audits")
     @login_required
+    @admin_required  # R4：缓存管理收敛到管理员
     def clcalc_audits():
         """审计记录查询（可按代码/检查类型过滤）"""
         store = get_calc_store()
@@ -73,6 +77,7 @@ def register_clcalc_routes(app, calc_tasks):
 
     @app.route("/clcalc/watchlist_enable", methods=["POST"])
     @login_required
+    @admin_required
     def clcalc_watchlist_enable():
         """watchlist 启停切换"""
         store = get_calc_store()
@@ -86,6 +91,7 @@ def register_clcalc_routes(app, calc_tasks):
 
     @app.route("/clcalc/cache_invalidate", methods=["POST"])
     @login_required
+    @admin_required
     def clcalc_cache_invalidate():
         """手动失效单条缓存（下次查询自动全量重建）"""
         store = get_calc_store()
@@ -101,6 +107,7 @@ def register_clcalc_routes(app, calc_tasks):
 
     @app.route("/clcalc/cache_full_recalc", methods=["POST"])
     @login_required
+    @admin_required
     def clcalc_cache_full_recalc():
         """手动全量重算（force_full，跳过新鲜度检查）"""
         store = get_calc_store()
@@ -131,6 +138,7 @@ def register_clcalc_routes(app, calc_tasks):
 
     @app.route("/clcalc/poll_warmup_switch", methods=["POST"])
     @login_required
+    @admin_required
     def clcalc_poll_warmup_switch():
         """盘中预热开关切换（默认关闭）"""
         store = get_calc_store()

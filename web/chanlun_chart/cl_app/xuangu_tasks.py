@@ -119,13 +119,14 @@ def process_xuangu_task(
     src_zx_group: str,
     target_zx_group: str,
     ext_filters: List[str] = None,
+    user_id: int = 0,
 ):
     """
-    执行选股的任务
+    执行选股的任务（user_id：选股结果写入的归属用户）
     """
     log.info(f"{market} 开始执行选股任务 {task_name}")
     try:
-        zx = zixuan.ZiXuan(market)
+        zx = zixuan.ZiXuan(market, user_id=user_id)
         ex = get_exchange(Market(market))
         run_codes = []
         if src_zx_group == "all":
@@ -204,9 +205,10 @@ class XuanguTasks(object):
         src_zx_group: str,
         target_zx_group: str,
         ext_filters: List[str] = None,
+        user_id: int = 0,
     ):
         """
-        执行选个股
+        执行选个股（user_id：任务发起用户，选股结果归属该用户）
         """
         if xuangu_task_name not in xuangu_task_configs.keys():
             return False
@@ -230,6 +232,7 @@ class XuanguTasks(object):
                 src_zx_group,
                 target_zx_group,
                 ext_filters or [],
+                user_id,
             ),
             trigger="date",
             next_run_time=datetime.datetime.now(),

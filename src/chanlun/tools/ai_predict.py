@@ -98,11 +98,20 @@ class AITrendPredict:
         "y": 31536000,
     }
 
-    def __init__(self, market: str):
+    def __init__(self, market: str, user_id: int = 0):
         self.market = market
+        self.user_id = user_id  # 所属用户（配额检查/流水/记录归属）
         self.ex = get_exchange(market=Market(self.market))
 
     def predict(self, code: str, frequency: str) -> dict:
+        # 配额检查（等级/有效期/次数/额度）；无 user 上下文或超限直接拒
+        from chanlun.db import db as _db
+        from chanlun.ai_quota import check_ai_quota, record_ai_usage
+
+        allowed, reason = check_ai_quota(_db, self.user_id)
+        if not allowed:
+            return {"ok": False, "msg": reason}
+
         stock = self.ex.stock_info(code)
         if stock is None:
             return {"ok": False, "msg": f"标的信息获取失败：{code}"}
@@ -140,6 +149,10 @@ class AITrendPredict:
             msg=normalized.get("msg", ""),
             prediction_payload=normalized,
             raw_response=ai_res["msg"],
+        )
+        # token 用量流水（vip 计日次 / plus_vip 计月额度）
+        record_ai_usage(
+            _db, self.user_id, "predict", ai_res["model"], ai_res.get("usage")
         )
         return {
             "ok": True,
@@ -500,6 +513,7 @@ class AITrendPredict:
                 msg=msg,
                 predictions=json.dumps(prediction_payload, ensure_ascii=False),
                 raw_response=raw_response,
+                user_id=self.user_id,
                 # 校准对账闭环：落库即记录预测失效时间（最后预测点时间）
                 expiry_dt=AIPredictionVerifier.calc_expiry(prediction_payload),
             )
@@ -514,7 +528,8 @@ class AITrendPredict:
 
         with db.Session() as session:
             query = session.query(TableByAIPrediction).filter(
-                TableByAIPrediction.market == self.market
+                TableByAIPrediction.market == self.market,
+                TableByAIPrediction.user_id == self.user_id,
             )
             if code:
                 query = query.filter(TableByAIPrediction.stock_code == code)
@@ -550,6 +565,7 @@ class AITrendPredict:
                 .filter(
                     TableByAIPrediction.market == self.market,
                     TableByAIPrediction.id == record_id,
+                    TableByAIPrediction.user_id == self.user_id,
                 )
                 .delete()
             )

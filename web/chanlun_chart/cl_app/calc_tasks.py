@@ -106,11 +106,16 @@ class CalcTasks:
                 }
         for mk in STARTUP_WARMUP_MARKETS:
             try:
-                zx = ZiXuan(mk)
-                # "全部"虚拟分组按代码去重聚合所有自选，一次取全
-                for s in zx.zx_stocks(ZX_GROUP_ALL):
-                    for freq in STARTUP_WARMUP_FREQS:
-                        targets.setdefault((mk, s["code"], freq), {"cl_config": None})
+                # 多用户：预热所有用户各自的自选标的（按代码去重合入 targets）
+                from chanlun.db import db as _db
+
+                _uids = [0] + [_u.id for _u in _db.user_list()]
+                for _uid in _uids:
+                    zx = ZiXuan(mk, user_id=_uid)
+                    # "全部"虚拟分组按代码去重聚合所有自选，一次取全
+                    for s in zx.zx_stocks(ZX_GROUP_ALL):
+                        for freq in STARTUP_WARMUP_FREQS:
+                            targets.setdefault((mk, s["code"], freq), {"cl_config": None})
             except Exception as e:  # noqa: BLE001
                 self.log.error(f"缠论计算启动预热获取自选失败 {mk}：{e}")
         if len(targets) == 0:

@@ -1,0 +1,829 @@
+<!DOCTYPE HTML>
+<html lang="zh">
+
+<head>
+    <title>用户管理</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,minimum-scale=1.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/layui.css') }}" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}" />
+    <script type="text/javascript" src="{{ url_for('static', filename='layui.js') }}"></script>
+    <script type="text/javascript" src="{{ url_for('static', filename='jquery-3.7.0.min.js') }}"></script>
+    <script type="text/javascript" src="{{ url_for('static', filename='js/admin_reauth.js') }}"></script>
+    {% include 'dark.html' %}
+    <style>
+        /* ========== UI 风格增强（浅色默认 / 暗色走 --lay-color-* 变量回退） ========== */
+        body.layui-fluid.admin-wrap {
+            padding: 20px 22px 28px;
+            background: linear-gradient(160deg, #f4f7fb 0%, #eef2f8 60%, #f6f8fa 100%);
+            min-height: 100vh;
+        }
+        .theme-dark body.admin-wrap,
+        body.theme-dark.admin-wrap {
+            background: var(--lay-color-bg-1, #17171a);
+        }
+
+        /* 顶部统计区：hAdmin 仪表盘风格——大数字 tile + 等级分布 progress */
+        .stat-grid {
+            display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px;
+            margin-bottom: 12px;
+        }
+        .stile {
+            position: relative; overflow: hidden; padding: 16px 18px 14px;
+            border-radius: 12px;
+            background: var(--lay-color-bg-2, #fff);
+            border: 1px solid var(--lay-color-border-2, #eee);
+            box-shadow: 0 2px 8px rgba(30, 60, 110, .05);
+            transition: transform .2s, box-shadow .2s;
+        }
+        .stile:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(30, 60, 110, .12); }
+        .stile::before {
+            content: ""; position: absolute; top: 0; left: 0; bottom: 0; width: 3px;
+            background: var(--bar, #1e9fff);
+        }
+        .stile .n {
+            font-size: 28px; font-weight: 300; line-height: 1.15; letter-spacing: .5px;
+            color: var(--num, #333);
+        }
+        .stile .l { font-size: 12px; opacity: .68; margin-top: 3px; }
+        .stile .sub { font-size: 11px; opacity: .55; margin-top: 6px; }
+        .stile .wm {
+            position: absolute; right: 10px; top: 8px; font-size: 34px;
+            opacity: .12; pointer-events: none;
+        }
+        .tile-blue { --bar: #1e9fff; --num: #1e9fff; }
+        .tile-teal { --bar: #23c6c8; --num: #23c6c8; }
+        .tile-orange { --bar: #f6a821; --num: #d99a00; }
+        .tile-red { --bar: #ff5722; --num: #ff5722; }
+        .tile-gray { --bar: #8c9aa6; --num: #8c9aa6; }
+        /* hAdmin 彩色填充 tile（bg-primary / bg-info 风） */
+        .stile-fill-blue {
+            background: linear-gradient(135deg, #1e9fff, #3aa9ff);
+            border-color: #1e9fff; color: #fff;
+        }
+        .stile-fill-teal {
+            background: linear-gradient(135deg, #23c6c8, #34d3d5);
+            border-color: #23c6c8; color: #fff;
+        }
+        .stile-fill-blue::before, .stile-fill-teal::before { background: rgba(255, 255, 255, .55); }
+        .stile-fill-blue .n, .stile-fill-teal .n { color: #fff; }
+        .stile-fill-blue .wm, .stile-fill-teal .wm { opacity: .22; color: #fff; }
+        .stile-fill-blue .l, .stile-fill-teal .l,
+        .stile-fill-blue .sub, .stile-fill-teal .sub { color: rgba(255, 255, 255, .92); opacity: 1; }
+        .stile .n.warn { color: #ff5722; }
+
+        /* 等级分布 progress 条（hAdmin 右侧 progress 风格） */
+        .level-dist-card {
+            display: flex; gap: 26px; align-items: center; flex-wrap: wrap;
+            padding: 12px 18px; margin: 0 0 12px;
+        }
+        .lv-item { flex: 1; min-width: 200px; }
+        .lv-head { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 5px; }
+        .lv-head b { font-weight: 600; }
+        .lvbar { height: 8px; border-radius: 4px; background: var(--lay-color-border-2, #eef1f5); overflow: hidden; }
+        .lvbar i { display: block; height: 100%; border-radius: 4px; min-width: 2px; transition: width .4s; }
+        .lv-free i { background: linear-gradient(90deg, #8c9aa6, #a8b4bd); }
+        .lv-vip i { background: linear-gradient(90deg, #1e9fff, #4db3ff); }
+        .lv-plus_vip i { background: linear-gradient(90deg, #d99a00, #ffc13d); }
+
+        /* Tab 胶囊化 */
+        .layui-tab.layui-tab-brief { margin-bottom: 0; }
+        .layui-tab-title {
+            height: 38px; display: flex; gap: 4px; align-items: center;
+        }
+        .layui-tab-title li {
+            height: 32px; line-height: 32px; padding: 0 18px; margin: 0;
+            border-radius: 16px; font-size: 13px; color: var(--lay-color-text-2, #666);
+            transition: all .18s;
+        }
+        .layui-tab-title li:hover { color: #1e9fff; background: rgba(30, 159, 255, .06); }
+        .layui-tab-title li.layui-this {
+            color: #fff !important; background: linear-gradient(90deg, #16baaa, #1e9fff);
+            box-shadow: 0 2px 6px rgba(30, 159, 255, .3);
+        }
+        .layui-tab-title .layui-tab-bar { display: none; }
+
+        /* 工具栏 + 表格包白卡片 */
+        .panel-card {
+            background: var(--lay-color-bg-2, #fff);
+            border: 1px solid var(--lay-color-border-2, #eee);
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(30, 60, 110, .05);
+            padding: 14px 16px 10px;
+            margin-top: 10px;
+        }
+        .toolbar { margin-bottom: 10px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+        .toolbar .layui-input-inline { width: 170px; }
+        .toolbar .layui-btn { border-radius: 8px; }
+
+        /* 等级徽标 */
+        .level-tag { padding: 2px 8px; border-radius: 10px; font-size: 12px; white-space: nowrap; }
+        .level-free { background: #eee; color: #666; }
+        .level-vip { background: #e8f4ff; color: #1e9fff; }
+        .level-plus_vip { background: #fff7e6; color: #d99a00; }
+        .level-admin { background: #ffe6e6; color: #ff5722; }
+
+        /* 状态点 */
+        .status-dot { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; }
+        .status-on { background: #e8f7ee; color: #5fb878; }
+        .status-off { background: #f2f2f2; color: #999; }
+        .status-expired { background: #f7f0e6; color: #b8860b; }
+
+        .op-btns .layui-btn { margin: 1px 2px; }
+        .expire-soon { color: #ff5722; }
+        table .layui-btn + .layui-btn { margin-left: 2px; }
+        .layui-table tbody tr:hover { background: rgba(30, 159, 255, .04); }
+        .u-link { color: #1e9fff; cursor: pointer; }
+        .u-link:hover { text-decoration: underline; }
+
+        /* 详情抽屉 */
+        .udrawer .dsec { margin: 0 0 14px; }
+        .udrawer .dsec h4 {
+            font-size: 13px; color: #1e9fff; margin: 0 0 8px; padding-left: 8px;
+            border-left: 3px solid #1e9fff;
+        }
+        .udrawer .kv { display: flex; flex-wrap: wrap; gap: 4px 0; font-size: 13px; }
+        .udrawer .kv div { width: 50%; padding: 3px 0; }
+        .udrawer .kv b { font-weight: 400; opacity: .6; margin-right: 6px; }
+        .udrawer .mini-list { font-size: 12px; color: var(--lay-color-text-2, #666); }
+        .udrawer .mini-list .row { padding: 4px 0; border-bottom: 1px dashed var(--lay-color-border-2, #eee); }
+        .udrawer .log-pager { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; }
+    </style>
+</head>
+
+<body class="layui-fluid admin-wrap">
+
+    <!-- 顶部统计区：hAdmin 仪表盘风格（M2 统一替换为 4×2 tile + 等级分布） -->
+    <div class="stat-grid">
+        <div class="stile stile-fill-blue">
+            <i class="layui-icon layui-icon-friends wm"></i>
+            <div class="n" id="stat_total">-</div>
+            <div class="l">用户总数</div>
+            <div class="sub">启用 <span id="stat_active">-</span></div>
+        </div>
+        <div class="stile stile-fill-teal">
+            <i class="layui-icon layui-icon-chart wm"></i>
+            <div class="n" id="stat_online_live">-</div>
+            <div class="l">在线用户（实时）</div>
+            <div class="sub">会话总数 <span id="stat_online_sessions">-</span></div>
+        </div>
+        <div class="stile tile-blue">
+            <i class="layui-icon layui-icon-rate wm"></i>
+            <div class="n" id="stat_today_calls">-</div>
+            <div class="l">今日 AI 调用</div>
+            <div class="sub">本月调用 <span id="stat_month_calls">-</span> 次</div>
+        </div>
+        <div class="stile tile-orange">
+            <i class="layui-icon layui-icon-template-1 wm"></i>
+            <div class="n" id="stat_month_tokens">-</div>
+            <div class="l">本月 token 消耗</div>
+            <div class="sub">今日登录 <span id="stat_today_logins">-</span> 次</div>
+        </div>
+        <div class="stile tile-teal">
+            <div class="n" id="stat_month_logins">-</div>
+            <div class="l">本月登录次数</div>
+        </div>
+        <div class="stile">
+            <div class="n" id="stat_month_new">-</div>
+            <div class="l">本月新增用户</div>
+        </div>
+        <div class="stile tile-red">
+            <div class="n" id="stat_expiring_soon">-</div>
+            <div class="l">7天内到期用户</div>
+        </div>
+        <div class="stile tile-gray">
+            <div class="n" id="stat_frozen">-</div>
+            <div class="l">已冻结用户</div>
+        </div>
+    </div>
+
+    <!-- 等级分布 progress（不含 admin） -->
+    <div class="panel-card level-dist-card">
+        <span style="font-size:13px;font-weight:600;margin-right:2px;">等级分布</span>
+        <div class="lv-item lv-free">
+            <div class="lv-head"><b>free（试用7天）</b><span id="lv_free_num">-</span></div>
+            <div class="lvbar"><i id="lv_free" style="width:0%"></i></div>
+        </div>
+        <div class="lv-item lv-vip">
+            <div class="lv-head"><b>vip（每天1次AI）</b><span id="lv_vip_num">-</span></div>
+            <div class="lvbar"><i id="lv_vip" style="width:0%"></i></div>
+        </div>
+        <div class="lv-item lv-plus_vip">
+            <div class="lv-head"><b>plus_vip（月token额度）</b><span id="lv_plus_vip_num">-</span></div>
+            <div class="lvbar"><i id="lv_plus_vip" style="width:0%"></i></div>
+        </div>
+    </div>
+
+    <div class="layui-tab layui-tab-brief" lay-filter="admin_tab">
+        <ul class="layui-tab-title">
+            <li class="layui-this">用户管理</li>
+            <li>操作日志</li>
+            <li>在线用户</li>
+        </ul>
+        <div class="layui-tab-content">
+            <div class="layui-tab-item layui-show">
+                <div class="panel-card">
+                    <div class="toolbar">
+                        <button class="layui-btn layui-btn-sm" id="btn_add_user"><i
+                                class="layui-icon layui-icon-add-1"></i> 新建用户</button>
+                        <button class="layui-btn layui-btn-sm layui-btn-normal" id="btn_export_csv"><i
+                                class="layui-icon layui-icon-export"></i> 导出CSV</button>
+                        <div class="layui-input-inline">
+                            <input type="text" id="user_keyword" class="layui-input"
+                                placeholder="搜索用户名 / 等级" autocomplete="off">
+                        </div>
+                        <div class="layui-input-inline">
+                            <select id="user_level_filter" lay-filter="user_level_filter">
+                                <option value="">全部等级</option>
+                                <option value="admin">admin</option>
+                                <option value="free">free</option>
+                                <option value="vip">vip</option>
+                                <option value="plus_vip">plus_vip</option>
+                            </select>
+                        </div>
+                        <div class="layui-input-inline">
+                            <select id="user_status_filter" lay-filter="user_status_filter">
+                                <option value="">全部状态</option>
+                                <option value="on">启用中</option>
+                                <option value="off">已冻结</option>
+                            </select>
+                        </div>
+                        <span class="layui-badge-rim layui-bg-gray" style="padding:4px 10px;">
+                            等级说明：free(试用7天) / vip(每天1次AI) / plus_vip(月token额度)
+                        </span>
+                    </div>
+                    <table class="layui-hide" id="user_table" lay-filter="user_table"></table>
+                </div>
+            </div>
+
+            <div class="layui-tab-item">
+                <div class="panel-card">
+                    <div class="toolbar">
+                        <div class="layui-input-inline">
+                            <input type="text" id="log_keyword" class="layui-input"
+                                placeholder="关键字（用户名/明细）" autocomplete="off">
+                        </div>
+                        <div class="layui-input-inline">
+                            <select id="log_action">
+                                <option value="">全部动作</option>
+                                <option value="login">login（登录）</option>
+                                <option value="login_denied">login_denied（登录拒绝）</option>
+                                <option value="logout">logout（登出/会话失效）</option>
+                                <option value="admin_op">admin_op（管理操作/二次认证）</option>
+                            </select>
+                        </div>
+                        <button class="layui-btn layui-btn-sm" id="btn_search_log"><i
+                                class="layui-icon layui-icon-search"></i> 搜索</button>
+                        <span class="layui-badge-rim layui-bg-gray" style="padding:4px 10px;">
+                            提示：点击用户管理中的用户名可查看单用户详情
+                        </span>
+                    </div>
+                    <table class="layui-hide" id="log_table" lay-filter="log_table"></table>
+                </div>
+            </div>
+
+            <div class="layui-tab-item">
+                <div class="panel-card">
+                    <div class="toolbar">
+                        <button class="layui-btn layui-btn-sm layui-btn-normal" id="btn_online_refresh"><i
+                                class="layui-icon layui-icon-refresh-3"></i> 刷新</button>
+                        <span class="layui-badge-rim layui-bg-gray" style="padding:4px 10px;">
+                            已过期的会话行保留展示并标记状态，将在下次校验时被清理
+                        </span>
+                    </div>
+                    <table class="layui-hide" id="online_table" lay-filter="online_table"></table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        $(function () {
+            // 暗色主题检测（与 dark.html 同源逻辑，仅加 class 用于本页样式回退）
+            try {
+                if (JSON.parse(localStorage.tv_chart).theme === 'dark') {
+                    document.body.classList.add('theme-dark');
+                }
+            } catch (e) { }
+
+            layui.use(function () {
+                const table = layui.table;
+                const layer = layui.layer;
+                const form = layui.form;
+
+                let ALL_USERS = [];   // 全量用户（搜索/统计/分页在本地做）
+
+                function levelTag(d) {
+                    if (d.role === 'admin') return '<span class="level-tag level-admin">admin</span>';
+                    return `<span class="level-tag level-${d.level}">${d.level || '-'}</span>`;
+                }
+                function statusTag(d) {
+                    return d.is_active
+                        ? '<span class="status-dot status-on">● 启用</span>'
+                        : '<span class="status-dot status-off">○ 已冻结</span>';
+                }
+                function onlineTag(s) {
+                    return s === '在线'
+                        ? '<span class="status-dot status-on">● 在线</span>'
+                        : '<span class="status-dot status-expired">◐ 已过期</span>';
+                }
+                function expiryCell(d) {
+                    if (!d.expiry_dt) return '<span style="color:#999;">长期</span>';
+                    const expired = new Date(d.expiry_dt.replace(/-/g, '/')) < new Date();
+                    return `<span class="${expired ? 'expire-soon' : ''}">${d.expiry_dt}${expired ? '（已到期）' : ''}</span>`;
+                }
+
+                // ---------- 加载用户 + 顶部统计（/admin/stats）+ 表格 ----------
+                function loadUsers() {
+                    $.get('/admin/users', function (res) {
+                        ALL_USERS = res.data || [];
+                        renderUserTable(filterUsers());
+                    }, 'json');
+                    loadStats();
+                }
+                function loadStats() {
+                    $.get('/admin/stats', function (res) {
+                        if (res.status !== 'ok') return;
+                        const s = res.data;
+                        $('#stat_total').text(s.total_users);
+                        $('#stat_active').text(s.active);
+                        $('#stat_frozen').text(s.frozen);
+                        $('#stat_online_live').text(s.online_live);
+                        $('#stat_online_sessions').text(s.online_sessions);
+                        $('#stat_today_calls').text(s.today_calls);
+                        $('#stat_month_calls').text(s.month_calls);
+                        $('#stat_month_tokens').text(Number(s.month_tokens || 0).toLocaleString());
+                        $('#stat_today_logins').text(s.today_logins);
+                        $('#stat_month_logins').text(s.month_logins);
+                        $('#stat_month_new').text(s.month_new_users);
+                        $('#stat_expiring_soon').text(s.expiring_soon)
+                            .toggleClass('warn', Number(s.expiring_soon) > 0);
+                        // 等级分布 progress（不含 admin）
+                        const ld = s.level_dist || {};
+                        const base = (ld.free || 0) + (ld.vip || 0) + (ld.plus_vip || 0);
+                        [['free', '#lv_free', '#lv_free_num'], ['vip', '#lv_vip', '#lv_vip_num'],
+                         ['plus_vip', '#lv_plus_vip', '#lv_plus_vip_num']].forEach(([k, bar, num]) => {
+                            const v = ld[k] || 0;
+                            $(num).text(`${v} 人（${base ? Math.round(v * 100 / base) : 0}%）`);
+                            $(bar).css('width', (base ? v * 100 / base : 0) + '%');
+                        });
+                    }, 'json');
+                }
+                function filterUsers() {
+                    const kw = ($('#user_keyword').val() || '').trim().toLowerCase();
+                    const lv = $('#user_level_filter').val();
+                    const st = $('#user_status_filter').val();
+                    return ALL_USERS.filter(u => {
+                        if (kw && !(
+                            (u.username || '').toLowerCase().includes(kw) ||
+                            (u.level || '').toLowerCase().includes(kw) ||
+                            (u.role || '').toLowerCase().includes(kw))) return false;
+                        if (lv && u.role !== 'admin' && u.level !== lv && !(lv === 'admin' && u.role === 'admin')) return false;
+                        if (st === 'on' && !u.is_active) return false;
+                        if (st === 'off' && u.is_active) return false;
+                        return true;
+                    });
+                }
+                function renderUserTable(data) {
+                    table.reload('user_table', { data: data, page: { curr: 1 } });
+                }
+
+                table.render({
+                    elem: '#user_table',
+                    id: 'user_table',
+                    data: [],
+                    page: true,
+                    limit: 15,
+                    limits: [15, 30, 50],
+                    cols: [[
+                        { field: 'id', title: 'ID', width: 60, sort: true },
+                        {
+                            field: 'username', title: '用户名', width: 130, templet: d =>
+                                `<span class="u-link" data-id="${d.id}">${d.username}</span>`
+                        },
+                        { field: 'level', title: '角色/等级', width: 110, templet: levelTag },
+                        { field: 'is_active', title: '状态', width: 95, templet: statusTag },
+                        { field: 'expiry_dt', title: '到期时间', width: 175, templet: expiryCell },
+                        {
+                            field: 'token_quota', title: '月token额度', width: 110, sort: true,
+                            templet: d => d.token_quota ? d.token_quota.toLocaleString() : '不限'
+                        },
+                        {
+                            field: 'month_tokens', title: '本月已用', width: 105, sort: true,
+                            templet: d => (d.month_tokens || 0).toLocaleString()
+                        },
+                        { field: 'daily_count', title: '今日次数', width: 90, sort: true },
+                        {
+                            field: 'max_login_ips', title: 'IP上限', width: 80,
+                            templet: d => d.max_login_ips === 0 ? '不限' : d.max_login_ips
+                        },
+                        { field: 'created_dt', title: '创建时间', width: 160 },
+                        {
+                            title: '操作', width: 300, fixed: 'right', align: 'center', templet: d => {
+                                if (d.role === 'admin' && String(d.id) !== String(window.current_user_id)) {
+                                    return '<span style="color:#999;">其它管理员（仅查看）</span>';
+                                }
+                                if (d.role === 'admin') {
+                                    return '<span style="color:#999;">当前管理员</span>';
+                                }
+                                const self = String(d.id) === String(window.current_user_id);
+                                let btns = `<button class="layui-btn layui-btn-xs" lay-event="edit"><i class="layui-icon layui-icon-edit"></i> 编辑</button>`;
+                                btns += ` <button class="layui-btn layui-btn-xs layui-btn-normal" lay-event="resetpwd"><i class="layui-icon layui-icon-password"></i> 重置密码</button>`;
+                                btns += ` <button class="layui-btn layui-btn-xs layui-btn-warm" lay-event="freeze"><i class="layui-icon layui-icon-${d.is_active ? 'pause' : 'play'}"></i> ${d.is_active ? '冻结' : '解冻'}</button>`;
+                                btns += ` <button class="layui-btn layui-btn-xs" lay-event="kick"><i class="layui-icon layui-icon-logout"></i> 踢下线</button>`;
+                                if (!self) {
+                                    btns += ` <button class="layui-btn layui-btn-xs layui-btn-danger" lay-event="del"><i class="layui-icon layui-icon-delete"></i> 删除</button>`;
+                                }
+                                return btns;
+                            }
+                        },
+                    ]],
+                    text: { none: '暂无用户' },
+                });
+
+                // 搜索 / 筛选联动
+                $('#user_keyword').on('input', function () { renderUserTable(filterUsers()); });
+                form.on('select(user_level_filter)', function () { renderUserTable(filterUsers()); });
+                form.on('select(user_status_filter)', function () { renderUserTable(filterUsers()); });
+
+                // ---------- P6：CSV 导出（浏览器直接下载） ----------
+                $('#btn_export_csv').on('click', function () {
+                    window.location.href = '/admin/user/export';
+                });
+
+                // ---------- 新建/编辑弹窗 ----------
+                let editingUser = null;
+                function openUserForm(data) {
+                    editingUser = data;
+                    const isEdit = !!data;
+                    layer.open({
+                        type: 1,
+                        title: isEdit ? `编辑用户：${data.username}` : '新建用户',
+                        area: ['480px', '600px'],
+                        content: `
+                        <form class="layui-form" style="padding:18px 22px 6px;" lay-filter="user_form">
+                            <div class="layui-form-item">
+                                <label class="layui-form-label">用户名</label>
+                                <div class="layui-input-block">
+                                    <input type="text" name="username" value="${isEdit ? data.username : ''}"
+                                        ${isEdit ? 'disabled' : ''} required lay-verify="required"
+                                        autocomplete="off" class="layui-input">
+                                </div>
+                            </div>
+                            <div class="layui-form-item">
+                                <label class="layui-form-label">密码</label>
+                                <div class="layui-input-block">
+                                    <input type="text" name="password" value=""
+                                        placeholder="${isEdit ? '留空不修改' : '必填'}" autocomplete="off" class="layui-input">
+                                </div>
+                            </div>
+                            <div class="layui-form-item">
+                                <label class="layui-form-label">等级</label>
+                                <div class="layui-input-block">
+                                    <select name="level" ${isEdit && data.role === 'admin' ? 'disabled' : ''}>
+                                        <option value="free" ${isEdit && data.level === 'free' ? 'selected' : ''}>free（试用7天）</option>
+                                        <option value="vip" ${isEdit && data.level === 'vip' ? 'selected' : ''}>vip（每天1次AI）</option>
+                                        <option value="plus_vip" ${isEdit && data.level === 'plus_vip' ? 'selected' : ''}>plus_vip（月token额度）</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="layui-form-item">
+                                <label class="layui-form-label">月token额度</label>
+                                <div class="layui-input-block">
+                                    <input type="number" name="token_quota" value="${isEdit ? data.token_quota : 0}"
+                                        title="plus_vip 等级的自然月 token 额度" autocomplete="off" class="layui-input">
+                                </div>
+                            </div>
+                            <div class="layui-form-item">
+                                <label class="layui-form-label">登录IP上限</label>
+                                <div class="layui-input-block">
+                                    <input type="number" name="max_login_ips" value="${isEdit ? (data.max_login_ips || 3) : 3}"
+                                        title="允许的最大不同登录 IP 数，0 表示不限" autocomplete="off" class="layui-input">
+                                </div>
+                            </div>
+                            <div class="layui-form-item">
+                                <label class="layui-form-label">开通时间</label>
+                                <div class="layui-input-block">
+                                    <input type="text" name="start_dt" id="uf_start_dt" value="${isEdit ? (data.start_dt ? data.start_dt.slice(0, 10) : '') : ''}"
+                                        placeholder="留空为今天" autocomplete="off" class="layui-input">
+                                </div>
+                            </div>
+                            <div class="layui-form-item">
+                                <label class="layui-form-label">到期时间</label>
+                                <div class="layui-input-block">
+                                    <input type="text" name="expiry_dt" id="uf_expiry_dt" value="${isEdit ? (data.expiry_dt ? data.expiry_dt.slice(0, 10) : '') : ''}"
+                                        placeholder="留空：free 默认开通+7天" autocomplete="off" class="layui-input">
+                                </div>
+                            </div>
+                            <div class="layui-form-item" style="text-align:center;">
+                                <button type="button" class="layui-btn" lay-submit lay-filter="user_save">保 存</button>
+                                <button type="button" class="layui-btn layui-btn-primary" id="btn_form_cancel">取 消</button>
+                            </div>
+                        </form>`,
+                        success: function () {
+                            layui.laydate.render({ elem: '#uf_start_dt' });
+                            layui.laydate.render({ elem: '#uf_expiry_dt' });
+                            // 关键：layui 隐藏原生 select，必须渲染后下拉才会显示
+                            layui.form.render(null, 'user_form');
+                        },
+                    });
+                }
+                $(document).on('click', '#btn_form_cancel', function () {
+                    layer.closeAll('page');
+                });
+
+                form.on('submit(user_save)', function (f) {
+                    const field = f.field;
+                    if (editingUser) {
+                        field.user_id = editingUser.id;
+                        if (!field.password) delete field.password;
+                        if (editingUser.role === 'admin') { delete field.level; }
+                        postWithReauth('/admin/user/update', field, {
+                            success: res => handleSaveRes(res, '更新'),
+                        });
+                    } else {
+                        postWithReauth('/admin/user/add', field, {
+                            success: res => handleSaveRes(res, '创建'),
+                        });
+                    }
+                    return false;
+                });
+                function handleSaveRes(res, act) {
+                    if (res.status === 'ok') {
+                        layer.msg(act + '成功');
+                        layer.closeAll('page');
+                        loadUsers();
+                    } else {
+                        layer.msg(res.message || (act + '失败'));
+                    }
+                }
+
+                $('#btn_add_user').on('click', function () { openUserForm(null); });
+
+                // ---------- 重置密码 ----------
+                function openResetPwd(d) {
+                    layer.open({
+                        type: 1,
+                        title: `重置密码：${d.username}`,
+                        area: ['400px', '230px'],
+                        content: `
+                        <form class="layui-form" style="padding:20px 24px 6px;" lay-filter="resetpwd_form">
+                            <div class="layui-form-item">
+                                <label class="layui-form-label">新密码</label>
+                                <div class="layui-input-block">
+                                    <input type="text" name="password" required lay-verify="required"
+                                        autocomplete="off" class="layui-input" placeholder="请输入新密码">
+                                </div>
+                            </div>
+                            <div class="layui-form-item" style="text-align:center;">
+                                <button type="button" class="layui-btn" lay-submit lay-filter="resetpwd_save">确认重置</button>
+                                <button type="button" class="layui-btn layui-btn-primary" id="btn_resetpwd_cancel">取 消</button>
+                            </div>
+                        </form>`,
+                    });
+                    $(document).off('click', '#btn_resetpwd_cancel').on('click', '#btn_resetpwd_cancel', function () {
+                        layer.closeAll('page');
+                    });
+                    form.on('submit(resetpwd_save)', function (f) {
+                        postWithReauth('/admin/user/update', {
+                            user_id: d.id, password: f.field.password,
+                        }, {
+                            success: res => {
+                                if (res.status === 'ok') {
+                                    layer.msg('密码已重置');
+                                    layer.closeAll('page');
+                                } else {
+                                    layer.msg(res.message || '重置失败');
+                                }
+                            }
+                        });
+                        return false;
+                    });
+                }
+
+                // ---------- P7：用户详情抽屉 ----------
+                function renderDetail(userId, logPage) {
+                    $.get(`/admin/user/detail?user_id=${userId}&log_page=${logPage || 1}`, function (res) {
+                        if (res.status !== 'ok') { layer.msg(res.message || '加载失败'); return; }
+                        const d = res.data;
+                        const u = d.user;
+                        const levelHtml = u.role === 'admin'
+                            ? '<span class="level-tag level-admin">admin</span>'
+                            : `<span class="level-tag level-${u.level}">${u.level}</span>`;
+                        const statusHtml = u.is_active
+                            ? '<span class="status-dot status-on">● 启用</span>'
+                            : '<span class="status-dot status-off">○ 已冻结</span>';
+                        const sessHtml = (d.sessions || []).map(s =>
+                            `<div class="row">${onlineTag(s.status)}　IP: ${s.ip || '-'}　登录: ${s.created_dt}　最后活跃: ${s.last_active_dt}</div>`
+                        ).join('') || '<div class="row">当前无会话</div>';
+                        const logRows = (d.logs.data || []).map(l =>
+                            `<div class="row">[${l.dt}] ${l.action}　${(l.detail || '').slice(0, 46)}</div>`
+                        ).join('') || '<div class="row">暂无日志</div>';
+                        const totalPage = Math.max(Math.ceil(d.logs.count / d.logs.limit), 1);
+                        const curPage = d.logs.page;
+                        const html = `
+                        <div class="udrawer" style="padding:18px 22px; overflow-y:auto; height:100%; box-sizing:border-box;">
+                            <div class="dsec">
+                                <h4>基本信息</h4>
+                                <div class="kv">
+                                    <div><b>用户名</b>${u.username}</div>
+                                    <div><b>角色/等级</b>${levelHtml}</div>
+                                    <div><b>状态</b>${statusHtml}</div>
+                                    <div><b>月token额度</b>${u.token_quota ? u.token_quota.toLocaleString() : '不限'}</div>
+                                    <div><b>IP上限</b>${u.max_login_ips === 0 ? '不限' : u.max_login_ips}</div>
+                                    <div><b>今日AI次数</b>${d.usage.daily_count}</div>
+                                    <div><b>本月已用</b>${d.usage.month_tokens.toLocaleString()}</div>
+                                    <div><b>开通时间</b>${u.start_dt || '-'}</div>
+                                    <div><b>到期时间</b>${u.expiry_dt || '长期'}</div>
+                                    <div><b>创建时间</b>${u.created_dt || '-'}</div>
+                                </div>
+                            </div>
+                            <div class="dsec">
+                                <h4>在线会话</h4>
+                                <div class="mini-list">${sessHtml}</div>
+                            </div>
+                            <div class="dsec">
+                                <h4>操作日志（共 ${d.logs.count} 条）</h4>
+                                <div class="mini-list">${logRows}</div>
+                                <div class="log-pager">
+                                    <button class="layui-btn layui-btn-xs layui-btn-primary" id="ud_log_prev"
+                                        ${curPage <= 1 ? 'disabled' : ''}><i class="layui-icon layui-icon-left"></i></button>
+                                    <span>第 ${curPage} / ${totalPage} 页（每页 ${d.logs.limit} 条）</span>
+                                    <button class="layui-btn layui-btn-xs layui-btn-primary" id="ud_log_next"
+                                        ${curPage >= totalPage ? 'disabled' : ''}><i class="layui-icon layui-icon-right"></i></button>
+                                </div>
+                            </div>
+                        </div>`;
+                        layer.open({
+                            type: 1,
+                            title: `用户详情：${u.username}`,
+                            area: ['560px', '100%'],
+                            offset: 'r',
+                            shade: 0.25,
+                            content: html,
+                            success: function () {
+                                $('#ud_log_prev').off('click').on('click', function () {
+                                    if (curPage > 1) renderDetail(userId, curPage - 1);
+                                });
+                                $('#ud_log_next').off('click').on('click', function () {
+                                    if (curPage < totalPage) renderDetail(userId, curPage + 1);
+                                });
+                            },
+                        });
+                    }, 'json');
+                }
+                $(document).on('click', '.u-link', function () {
+                    renderDetail($(this).data('id'), 1);
+                });
+
+                // ---------- 行操作 ----------
+                table.on('tool(user_table)', function (obj) {
+                    const d = obj.data;
+                    const self = String(d.id) === String(window.current_user_id);
+                    if (obj.event === 'edit') {
+                        openUserForm(d);
+                    } else if (obj.event === 'resetpwd') {
+                        openResetPwd(d);
+                    } else if (obj.event === 'freeze') {
+                        const freezing = d.is_active;
+                        const tip = freezing
+                            ? `确定冻结用户【${d.username}】？<br>冻结后该用户将<b>立即强制下线</b>且无法登录。`
+                            : `确定解冻用户【${d.username}】？`;
+                        layer.confirm(tip, { icon: 3, title: freezing ? '冻结确认' : '解冻确认' }, function (idx) {
+                            layer.close(idx);
+                            postWithReauth('/admin/user/freeze', {
+                                user_id: d.id, freeze: freezing ? 1 : 0,
+                            }, {
+                                success: res => {
+                                    if (res.status === 'ok') {
+                                        const kicked = res.data && res.data.kicked_sessions || 0;
+                                        layer.msg(freezing ? `已冻结（强制下线 ${kicked} 个会话）` : '已解冻');
+                                        loadUsers();
+                                    } else {
+                                        layer.msg(res.message || '操作失败');
+                                    }
+                                }
+                            });
+                        });
+                    } else if (obj.event === 'kick') {
+                        layer.confirm(`确定将用户【${d.username}】强制下线？<br>其所有登录会话将被清除，需重新登录。`,
+                            { icon: 3, title: '踢下线确认' }, function (idx) {
+                                layer.close(idx);
+                                postWithReauth('/admin/user/kick', { user_id: d.id }, {
+                                    success: res => {
+                                        if (res.status === 'ok') {
+                                            layer.msg(`已踢下线（清除 ${res.data.kicked_sessions} 个会话）`);
+                                        } else {
+                                            layer.msg(res.message || '操作失败');
+                                        }
+                                    }
+                                });
+                            });
+                    } else if (obj.event === 'del') {
+                        if (self) { layer.msg('不能删除自己'); return; }
+                        layer.confirm(`确定删除用户【${d.username}】？<br><b class="layui-font-red">该用户的自选/监控/AI 记录等全部数据将被级联清空，不可恢复！</b>`,
+                            { icon: 3, title: '删除确认' }, function (idx) {
+                                layer.close(idx);
+                                postWithReauth('/admin/user/del', { user_id: d.id }, {
+                                    success: res => {
+                                        if (res.status === 'ok') {
+                                            layer.msg('已删除');
+                                            loadUsers();
+                                        } else {
+                                            layer.msg(res.message || '删除失败');
+                                        }
+                                    }
+                                });
+                            });
+                    }
+                });
+
+                // ---------- P5：在线用户表 ----------
+                let onlineLoaded = false;
+                function renderOnlineTable() {
+                    $.get('/admin/online', function (res) {
+                        table.reload('online_table', { data: res.data || [], page: { curr: 1 } });
+                    }, 'json');
+                }
+                table.render({
+                    elem: '#online_table',
+                    id: 'online_table',
+                    data: [],
+                    page: true,
+                    limit: 15,
+                    limits: [15, 30, 50],
+                    cols: [[
+                        { field: 'username', title: '用户名', width: 130 },
+                        { field: 'role', title: '角色', width: 90, templet: levelTag },
+                        { field: 'ip', title: '来源IP', width: 130 },
+                        { field: 'created_dt', title: '登录时间', width: 165 },
+                        { field: 'last_active_dt', title: '最后活跃', width: 165 },
+                        { field: 'status', title: '状态', width: 100, templet: d => onlineTag(d.status) },
+                        {
+                            title: '操作', width: 110, align: 'center', templet: d => {
+                                if (d.role === 'admin') return '<span style="color:#999;">-</span>';
+                                return `<button class="layui-btn layui-btn-xs" lay-event="kick"><i class="layui-icon layui-icon-logout"></i> 踢下线</button>`;
+                            }
+                        },
+                    ]],
+                    text: { none: '当前无在线会话' },
+                });
+                table.on('tool(online_table)', function (obj) {
+                    if (obj.event !== 'kick') return;
+                    const d = obj.data;
+                    layer.confirm(`确定将用户【${d.username}】强制下线？<br>其所有登录会话将被清除，需重新登录。`,
+                        { icon: 3, title: '踢下线确认' }, function (idx) {
+                            layer.close(idx);
+                            postWithReauth('/admin/user/kick', { user_id: d.user_id }, {
+                                success: res => {
+                                    if (res.status === 'ok') {
+                                        layer.msg(`已踢下线（清除 ${res.data.kicked_sessions} 个会话）`);
+                                        renderOnlineTable();
+                                    } else {
+                                        layer.msg(res.message || '操作失败');
+                                    }
+                                }
+                            });
+                        });
+                });
+                $('#btn_online_refresh').on('click', renderOnlineTable);
+
+                // ---------- 日志表 ----------
+                let logTable = null;
+                function renderLogTable() {
+                    if (logTable) { logTable.reload(); return; }
+                    logTable = table.render({
+                        elem: '#log_table',
+                        url: '/admin/logs',
+                        where: {
+                            keyword: $('#log_keyword').val(),
+                            action: $('#log_action').val(),
+                        },
+                        page: true,
+                        limit: 20,
+                        cols: [[
+                            { field: 'dt', title: '时间', width: 160 },
+                            { field: 'username', title: '用户', width: 110 },
+                            { field: 'action', title: '动作', width: 120 },
+                            { field: 'ip', title: '来源IP', width: 130 },
+                            { field: 'detail', title: '明细', minWidth: 300 },
+                        ]],
+                        text: { none: '暂无日志' },
+                    });
+                }
+                $('#btn_search_log').on('click', renderLogTable);
+                layui.element.on('tab(admin_tab)', function (tab) {
+                    if (tab.index === 1) renderLogTable();
+                    if (tab.index === 2) renderOnlineTable();
+                });
+
+                // 初始加载
+                loadUsers();
+            });
+        });
+
+        // 后端注入当前用户 id
+        window.current_user_id = {{ current_uid | default(-1) }};
+    </script>
+</body>
+
+</html>

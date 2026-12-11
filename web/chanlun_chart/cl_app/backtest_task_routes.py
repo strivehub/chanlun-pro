@@ -13,7 +13,7 @@ import math
 import os
 
 from flask import render_template, request
-from flask_login import login_required
+from flask_login import current_user, login_required
 
 from chanlun import fun
 from chanlun.backtesting.backtest import BackTest
@@ -139,13 +139,15 @@ def _task_brief(t: TableByBacktestTask) -> dict:
     }
 
 
-def _get_task(task_id: str) -> TableByBacktestTask | None:
+def _get_task(task_id: str, user_id: int = None) -> TableByBacktestTask | None:
+    """按任务 id 取任务行；传 user_id 时仅匹配本人任务（ISO-R3，跨用户按不存在处理）"""
     with db.Session() as session:
-        return (
-            session.query(TableByBacktestTask)
-            .filter(TableByBacktestTask.id == task_id)
-            .first()
+        _q = session.query(TableByBacktestTask).filter(
+            TableByBacktestTask.id == task_id
         )
+        if user_id is not None:
+            _q = _q.filter(TableByBacktestTask.user_id == user_id)
+        return _q.first()
 
 
 def _load_bt(task: TableByBacktestTask) -> BackTest:
@@ -268,6 +270,7 @@ def register_backtest_task_routes(app, backtest_tasks):
         with db.Session() as session:
             tasks = (
                 session.query(TableByBacktestTask)
+                .filter(TableByBacktestTask.user_id == current_user.user_id)  # ISO-R3
                 .order_by(TableByBacktestTask.create_dt.desc())
                 .limit(500)
                 .all()
@@ -327,6 +330,7 @@ def register_backtest_task_routes(app, backtest_tasks):
                 stop_loss_pct=stop_loss_pct,
                 take_profit_pct=take_profit_pct,
                 max_hold_days=max_hold_days,
+                user_id=current_user.user_id,  # ISO-R3：任务归属当前用户
             )
         except (TypeError, ValueError) as e:
             return _json_safe({"ok": False, "msg": f"参数格式错误：{e}"})
@@ -335,19 +339,21 @@ def register_backtest_task_routes(app, backtest_tasks):
     @app.route("/backtest_task/cancel/<task_id>", methods=["POST"])
     @login_required
     def backtest_task_cancel(task_id):
-        ok, msg = backtest_tasks.cancel_task(task_id)
+        ok, msg = backtest_tasks.cancel_task(task_id, user_id=current_user.user_id)
         return _json_safe({"ok": ok, "msg": msg})
 
     @app.route("/backtest_task/rerun/<task_id>", methods=["POST"])
     @login_required
     def backtest_task_rerun(task_id):
-        ok, msg, new_task_id = backtest_tasks.rerun_task(task_id)
+        ok, msg, new_task_id = backtest_tasks.rerun_task(
+            task_id, user_id=current_user.user_id
+        )
         return _json_safe({"ok": ok, "msg": msg, "task_id": new_task_id})
 
     @app.route("/backtest_task/del/<task_id>", methods=["POST"])
     @login_required
     def backtest_task_del(task_id):
-        ok, msg = backtest_tasks.del_task(task_id)
+        ok, msg = backtest_tasks.del_task(task_id, user_id=current_user.user_id)
         return _json_safe({"ok": ok, "msg": msg})
 
     # ------------------------------------------------------------------ #
@@ -358,7 +364,7 @@ def register_backtest_task_routes(app, backtest_tasks):
     @login_required
     def backtest_task_result(task_id):
         """指标总览：卡片指标 + 买卖点分类统计"""
-        task = _get_task(task_id)
+        task = _get_task(task_id, user_id=current_user.user_id)  # ISO-R3
         if task is None:
             return _json_safe({"ok": False, "msg": "任务不存在"})
         if task.state != "已完成":
@@ -402,7 +408,7 @@ def register_backtest_task_routes(app, backtest_tasks):
     @login_required
     def backtest_task_positions(task_id):
         """持仓明细（服务端分页）"""
-        task = _get_task(task_id)
+        task = _get_task(task_id, user_id=current_user.user_id)  # ISO-R3
         if task is None:
             return _json_safe({"ok": False, "msg": "任务不存在"})
         if task.state != "已完成":
@@ -433,7 +439,7 @@ def register_backtest_task_routes(app, backtest_tasks):
     @login_required
     def backtest_task_orders(task_id):
         """订单明细"""
-        task = _get_task(task_id)
+        task = _get_task(task_id, user_id=current_user.user_id)  # ISO-R3
         if task is None:
             return _json_safe({"ok": False, "msg": "任务不存在"})
         if task.state != "已完成":
@@ -451,7 +457,7 @@ def register_backtest_task_routes(app, backtest_tasks):
     @login_required
     def backtest_task_equity_chart(task_id):
         """资金曲线 echarts option（引擎 backtest_charts 直出）"""
-        task = _get_task(task_id)
+        task = _get_task(task_id, user_id=current_user.user_id)  # ISO-R3
         if task is None:
             return _json_safe({"ok": False, "msg": "任务不存在"})
         if task.state != "已完成":
@@ -474,7 +480,7 @@ def register_backtest_task_routes(app, backtest_tasks):
     @login_required
     def backtest_task_kline(task_id, code, frequency):
         """K线复核：引擎 show_charts 的 echarts option 包一层 HTML 直出（K线缠论图+订单标注）"""
-        task = _get_task(task_id)
+        task = _get_task(task_id, user_id=current_user.user_id)  # ISO-R3
         if task is None:
             return "任务不存在", 404
         if task.state != "已完成":

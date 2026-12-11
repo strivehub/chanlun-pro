@@ -35,6 +35,7 @@ def monitoring_code(
     check_idx_types: dict = None,
     is_send_msg: bool = False,
     cl_config=None,
+    user_id: int = 0,
 ):
     """
     监控指定股票是否出现指定的信号
@@ -261,7 +262,7 @@ def monitoring_code(
             line_type = "xd"
 
         is_exists = db.alert_record_query_by_code(
-            market, code, jh["frequency"], line_type, jh["line_dt"]
+            market, code, jh["frequency"], line_type, jh["line_dt"], user_id=user_id
         )
 
         if (
@@ -284,6 +285,7 @@ def monitoring_code(
                 is_td,
                 line_type,
                 jh["line_dt"],
+                user_id=user_id,
             )
             # 添加图表标记
             db.marks_add_by_price(
@@ -300,7 +302,7 @@ def monitoring_code(
     # 记录指标提醒信息
     for jh in jh_idx_msgs:
         is_exists = db.alert_record_query_by_code(
-            market, code, jh["frequency"], jh["type"], jh["k_date"]
+            market, code, jh["frequency"], jh["type"], jh["k_date"], user_id=user_id
         )
         if is_exists is None:
             # 之前没有，进行记录
@@ -317,6 +319,7 @@ def monitoring_code(
                 "--",
                 jh["type"],
                 jh["k_date"],
+                user_id=user_id,
             )
 
     # 沪深A股，增加行业概念信息

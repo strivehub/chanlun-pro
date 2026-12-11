@@ -143,6 +143,16 @@ class BacktestTasks(object):
             log.error(traceback.format_exc())
             return False
 
+    @staticmethod
+    def _query_task(session, task_id: str, user_id: int = None):
+        """按任务 id 查询；传 user_id 时仅匹配本人任务（None 不过滤，供内部调度用）"""
+        _q = session.query(TableByBacktestTask).filter(
+            TableByBacktestTask.id == task_id
+        )
+        if user_id is not None:
+            _q = _q.filter(TableByBacktestTask.user_id == user_id)
+        return _q.first()
+
     def add_task(
         self,
         task_name: str,
@@ -162,10 +172,12 @@ class BacktestTasks(object):
         stop_loss_pct: float | None = None,
         take_profit_pct: float | None = None,
         max_hold_days: int | None = None,
+        user_id: int = 0,
     ) -> tuple[bool, str, str]:
         """
         新建回测任务：校验 -> 写 DB（待运行）-> 立即调度执行
         返回：(是否成功, 提示信息, 任务id)
+        user_id：任务归属用户（ISO-R3，个人私有）
         """
         if mode not in ("trade", "signal"):
             return False, "回测模式必须是 trade 或 signal", ""
@@ -203,6 +215,7 @@ class BacktestTasks(object):
                         take_profit_pct=take_profit_pct,
                         max_hold_days=max_hold_days,
                         cl_config=json.dumps(cl_config, ensure_ascii=False),
+                        user_id=user_id,
                         state=TASK_STATE_WAITING,
                         progress=0,
                         progress_msg="排队等待执行",
@@ -226,16 +239,13 @@ class BacktestTasks(object):
             log.error(traceback.format_exc())
             return False, f"创建回测任务异常：{e}", ""
 
-    def cancel_task(self, task_id: str) -> tuple[bool, str]:
+    def cancel_task(self, task_id: str, user_id: int = None) -> tuple[bool, str]:
         """
         取消任务：DB 置「已取消」（待运行/运行中）+ terminate 存活的子进程
+        传 user_id 时仅允许操作本人任务（ISO-R3，非本人按"任务不存在"处理）
         """
         with db.Session() as session:
-            task = (
-                session.query(TableByBacktestTask)
-                .filter(TableByBacktestTask.id == task_id)
-                .first()
-            )
+            task = self._query_task(session, task_id, user_id)
             if task is None:
                 return False, "任务不存在"
             if task.state not in (TASK_STATE_WAITING, TASK_STATE_RUNNING):
@@ -251,16 +261,13 @@ class BacktestTasks(object):
                 p.terminate()
         return True, "任务已取消"
 
-    def rerun_task(self, task_id: str) -> tuple[bool, str, str]:
+    def rerun_task(self, task_id: str, user_id: int = None) -> tuple[bool, str, str]:
         """
         重新运行：复制原任务配置新建任务（保留原任务记录）
+        传 user_id 时仅允许重跑本人任务，且新任务归属同一用户（ISO-R3）
         """
         with db.Session() as session:
-            task = (
-                session.query(TableByBacktestTask)
-                .filter(TableByBacktestTask.id == task_id)
-                .first()
-            )
+            task = self._query_task(session, task_id, user_id)
             if task is None:
                 return False, "任务不存在", ""
             _params = {
@@ -281,19 +288,17 @@ class BacktestTasks(object):
                 "take_profit_pct": task.take_profit_pct,
                 "max_hold_days": task.max_hold_days,
                 "cl_config": json.loads(task.cl_config),
+                "user_id": task.user_id,
             }
         return self.add_task(**_params)
 
-    def del_task(self, task_id: str) -> tuple[bool, str]:
+    def del_task(self, task_id: str, user_id: int = None) -> tuple[bool, str]:
         """
         删除任务记录与其 pkl 结果文件（运行中/排队中的任务需先取消）
+        传 user_id 时仅允许删除本人任务（ISO-R3）
         """
         with db.Session() as session:
-            task = (
-                session.query(TableByBacktestTask)
-                .filter(TableByBacktestTask.id == task_id)
-                .first()
-            )
+            task = self._query_task(session, task_id, user_id)
             if task is None:
                 return False, "任务不存在"
             if task.state in (TASK_STATE_WAITING, TASK_STATE_RUNNING):

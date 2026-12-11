@@ -1,0 +1,249 @@
+<!DOCTYPE HTML>
+<html lang="zh">
+
+<head>
+    <title>我的账户</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,minimum-scale=1.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/layui.css') }}" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}" />
+    <script type="text/javascript" src="{{ url_for('static', filename='layui.js') }}"></script>
+    <script type="text/javascript" src="{{ url_for('static', filename='jquery-3.7.0.min.js') }}"></script>
+    {% include 'dark.html' %}
+    <style>
+        body.layui-fluid.me-wrap {
+            padding: 20px 22px 28px;
+            background: linear-gradient(160deg, #f4f7fb 0%, #eef2f8 60%, #f6f8fa 100%);
+            min-height: 100vh;
+        }
+        body.theme-dark.me-wrap { background: var(--lay-color-bg-1, #17171a); }
+
+        /* ========== 账户 Hero 卡：渐变 banner + 头像 + 倒计时 chip ========== */
+        .me-hero {
+            position: relative; overflow: hidden; border-radius: 14px; margin-bottom: 14px;
+            background: var(--hero-bg, linear-gradient(120deg, #1e9fff, #16baaa));
+            color: #fff; padding: 24px 26px 20px;
+            box-shadow: 0 4px 16px rgba(30, 60, 110, .14);
+        }
+        .me-hero .wm-icon {
+            position: absolute; right: 18px; bottom: -14px; font-size: 110px;
+            opacity: .15; pointer-events: none;
+        }
+        .me-hero .top { display: flex; align-items: center; gap: 16px; }
+        .me-avatar {
+            width: 62px; height: 62px; border-radius: 50%; flex-shrink: 0;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 26px; font-weight: 600; color: #fff;
+            background: rgba(255, 255, 255, .25);
+            border: 2px solid rgba(255, 255, 255, .55);
+        }
+        .me-hero .uname { font-size: 22px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+        .level-tag { padding: 2px 10px; border-radius: 10px; font-size: 12px; white-space: nowrap; }
+        .level-free { background: rgba(255,255,255,.35); color: #fff; }
+        .level-vip { background: #ffe680; color: #8a6d00; }
+        .level-plus_vip { background: #ffd24d; color: #7a5200; }
+        .level-admin { background: #ff5722; color: #fff; }
+        .me-hero .ustatus { font-size: 12px; opacity: .9; margin-top: 4px; }
+        .me-hero .right { margin-left: auto; text-align: right; }
+        .expiry-chip {
+            display: inline-block; padding: 6px 14px; border-radius: 18px;
+            background: rgba(255, 255, 255, .22); font-size: 13px;
+            border: 1px solid rgba(255, 255, 255, .4);
+        }
+        .expiry-chip.alert { background: #ff5722; border-color: #ff5722; }
+        .me-hero .expiry-dt { font-size: 11px; opacity: .82; margin-top: 6px; }
+
+        /* ========== 数据 stat tile（与 /admin 同一设计语言，hAdmin 风格） ========== */
+        .me-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
+        .mstile {
+            position: relative; overflow: hidden; padding: 16px 18px 14px; border-radius: 12px;
+            background: var(--lay-color-bg-2, #fff);
+            border: 1px solid var(--lay-color-border-2, #eee);
+            box-shadow: 0 2px 8px rgba(30, 60, 110, .05);
+            transition: transform .2s, box-shadow .2s;
+        }
+        .mstile:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(30, 60, 110, .12); }
+        .mstile::before {
+            content: ""; position: absolute; top: 0; left: 0; bottom: 0; width: 3px;
+            background: var(--bar, #1e9fff);
+        }
+        .mstile .n { font-size: 26px; font-weight: 300; line-height: 1.15; letter-spacing: .5px; color: var(--bar, #1e9fff); }
+        .mstile .n small { font-size: 13px; font-weight: 400; opacity: .6; }
+        .mstile .l { font-size: 12px; opacity: .68; margin-top: 3px; }
+        .mstile .qm { font-size: 11px; opacity: .55; margin-top: 6px; }
+        .qbar { height: 6px; border-radius: 3px; background: var(--lay-color-border-2, #eef1f5); overflow: hidden; margin-top: 6px; }
+        .qbar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #f6a821, #ffc13d); transition: width .4s; }
+        .ms-blue { --bar: #1e9fff; }
+        .ms-orange { --bar: #f6a821; }
+        .ms-gray { --bar: #8c9aa6; }
+
+        /* 等级说明横幅 */
+        .me-note {
+            display: flex; align-items: center; gap: 10px;
+            background: rgba(30, 159, 255, .07); border: 1px solid rgba(30, 159, 255, .22);
+            border-radius: 10px; padding: 10px 16px; margin-bottom: 14px;
+            font-size: 12px; color: var(--lay-color-text-2, #666);
+        }
+        .me-note .layui-icon { color: #1e9fff; font-size: 16px; }
+
+        /* 用量明细卡片 */
+        .panel-card {
+            background: var(--lay-color-bg-2, #fff);
+            border: 1px solid var(--lay-color-border-2, #eee);
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(30, 60, 110, .05);
+            padding: 14px 16px 10px;
+        }
+        .panel-card .pc-head {
+            display: flex; align-items: center; gap: 8px;
+            font-size: 14px; font-weight: 600; padding: 2px 2px 10px;
+            color: var(--lay-color-text-1, #333);
+        }
+        .panel-card .pc-head .layui-icon { color: #1e9fff; }
+        .panel-card .pc-sub { font-size: 11px; opacity: .55; font-weight: 400; margin-left: auto; }
+
+        /* 等级 → Hero 渐变配色 */
+        .hero-admin { --hero-bg: linear-gradient(120deg, #ff5722, #ff8f5e); }
+        .hero-free { --hero-bg: linear-gradient(120deg, #8c9aa6, #aeb9c2); }
+        .hero-vip { --hero-bg: linear-gradient(120deg, #1e9fff, #16baaa); }
+        .hero-plus_vip { --hero-bg: linear-gradient(120deg, #b8860b, #f2b53a); }
+    </style>
+</head>
+
+<body class="layui-fluid me-wrap">
+
+    {% if has_user %}
+    <!-- 账户 Hero 卡 -->
+    <div class="me-hero {{ 'hero-admin' if me.role == 'admin' else 'hero-' + (me.level or 'free') }}">
+        <i class="layui-icon layui-icon-username wm-icon"></i>
+        <div class="top">
+            <div class="me-avatar">{{ me.username[:1]|upper }}</div>
+            <div>
+                <div class="uname">{{ me.username }}
+                    {% if me.role == 'admin' %}
+                    <span class="level-tag level-admin">管理员</span>
+                    {% else %}
+                    <span class="level-tag level-{{ me.level }}">{{ me.level }}</span>
+                    {% endif %}
+                </div>
+                <div class="ustatus">
+                    {% if me.is_active %}● 账号启用中{% else %}● 账号已停用{% endif %}
+                    &nbsp;·&nbsp;开通时间 {{ me.start_dt[:10] if me.start_dt else '-' }}
+                </div>
+            </div>
+            <div class="right">
+                <span class="expiry-chip" id="expiry_chip">-</span>
+                <div class="expiry-dt" id="expiry_dt_txt"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 数据 stat tiles -->
+    <div class="me-stats">
+        <div class="mstile ms-blue">
+            <div class="n" id="ms_daily">-<small> 次</small></div>
+            <div class="l">今日 AI 调用</div>
+            <div class="qm">本月累计 <span id="ms_month_calls">-</span> 次</div>
+        </div>
+        <div class="mstile ms-orange">
+            <div class="n" id="ms_month_tokens">-</div>
+            <div class="l">本月 token 已用</div>
+            {% if me.role != 'admin' and me.level == 'plus_vip' %}
+            <div class="qm">额度 {{ '{:,}'.format(me.token_quota) }} · 剩余 {{ '{:,}'.format(me.token_quota - me.month_tokens if me.token_quota > me.month_tokens else 0) }}</div>
+            <div class="qbar"><i id="ms_quota_bar" style="width:0%"></i></div>
+            {% endif %}
+        </div>
+        <div class="mstile ms-gray">
+            <div class="n">{{ '不限' if me.max_login_ips == 0 else me.max_login_ips }}<small></small></div>
+            <div class="l">登录 IP 上限</div>
+            <div class="qm">{{ '管理员（不限）' if me.role == 'admin' else '同时在线设备/IP 数限制' }}</div>
+        </div>
+    </div>
+
+    <!-- 等级说明横幅 -->
+    <div class="me-note">
+        <i class="layui-icon layui-icon-tips"></i>
+        <span>
+            {% if me.role == 'admin' %}管理员账号：AI 调用与额度均不受限制。
+            {% elif me.level == 'free' %}当前为免费试用等级：开通起 7 天内可用，到期后请联系管理员升级。
+            {% elif me.level == 'vip' %}当前为 VIP 等级：每天可调用 1 次 AI，次日自动恢复次数。
+            {% elif me.level == 'plus_vip' %}当前为 Plus VIP 等级：按自然月 token 额度计费，每月 1 日重置已用量。
+            {% else %}当前等级：{{ me.level }}{% endif %}
+        </span>
+    </div>
+
+    <!-- token 用量明细 -->
+    <div class="panel-card">
+        <div class="pc-head"><i class="layui-icon layui-icon-log"></i> token 用量明细
+            <span class="pc-sub">每次 AI 调用成功后记一行；服务商未返回用量时 token 记 0</span>
+        </div>
+        <table class="layui-hide" id="usage_table" lay-filter="usage_table"></table>
+    </div>
+    {% else %}
+    <blockquote class="layui-elem-quote layui-quote-nm">用户信息不存在，请重新登录。</blockquote>
+    {% endif %}
+
+    <script>
+        $(function () {
+            // 暗色主题检测（本页样式回退用，与 dark.html 同源）
+            try {
+                if (JSON.parse(localStorage.tv_chart).theme === 'dark') {
+                    document.body.classList.add('theme-dark');
+                }
+            } catch (e) { }
+
+            // Hero 卡数字填充 + 到期倒计时 chip
+            {% if has_user %}
+            $('#ms_daily').html('{{ me.daily_count }}<small> 次</small>');
+            $('#ms_month_calls').text('{{ me.month_calls }}');
+            $('#ms_month_tokens').text('{{ '{:,}'.format(me.month_tokens) }}');
+            {% if me.role != 'admin' and me.level == 'plus_vip' and me.token_quota > 0 %}
+            var used = {{ me.month_tokens }}, quota = {{ me.token_quota }};
+            $('#ms_quota_bar').css('width', Math.min(used * 100 / quota, 100) + '%');
+            {% endif %}
+            (function () {
+                var dt = {{ ('"' + me.expiry_dt + '"') | safe if me.expiry_dt else 'null' }};
+                var chip = $('#expiry_chip'), txt = $('#expiry_dt_txt');
+                if (!dt) {
+                    chip.text('长期有效');
+                    txt.text('到期时间：长期');
+                    return;
+                }
+                var end = new Date(dt.replace(/-/g, '/'));
+                var days = Math.ceil((end - new Date()) / 86400000);
+                if (days < 0) {
+                    chip.addClass('alert').text('已过期 ' + (-days) + ' 天');
+                } else if (days === 0) {
+                    chip.addClass('alert').text('今日到期');
+                } else {
+                    chip.text('剩余 ' + days + ' 天');
+                }
+                txt.text('到期时间：' + dt);
+            })();
+            {% endif %}
+
+            layui.use(function () {
+                layui.table.render({
+                    elem: '#usage_table',
+                    url: '/me/usage',
+                    page: true,
+                    limit: 20,
+                    cols: [[
+                        { field: 'dt', title: '时间', width: 165 },
+                        {
+                            field: 'biz_type', title: '业务', width: 100, templet: d => ({
+                                analyse: 'AI分析', predict: 'AI预测', memo: '备注AI分析',
+                            }[d.biz_type] || d.biz_type)
+                        },
+                        { field: 'model', title: '模型', width: 180 },
+                        { field: 'prompt_tokens', title: '输入token', width: 110, sort: true },
+                        { field: 'completion_tokens', title: '输出token', width: 110, sort: true },
+                        { field: 'total_tokens', title: '总token', width: 110, sort: true },
+                    ]],
+                    text: { none: '暂无 AI 调用记录' },
+                });
+            });
+        });
+    </script>
+</body>
+
+</html>

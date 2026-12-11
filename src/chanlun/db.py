@@ -7,6 +7,7 @@ import warnings
 import numpy as np
 import pandas as pd
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     Column,
     DateTime,
@@ -20,6 +21,7 @@ from sqlalchemy import (
     event,
     func,
     inspect,
+    or_,
     text,
 )
 from sqlalchemy.dialects.mysql import insert
@@ -177,6 +179,82 @@ def migrate_backtest_task_schema(engine) -> list:
     return executed
 
 
+# 回测记录/任务 per-user 改造：补 user_id 列 + 存量数据一次性归 admin
+# （cl_backtest_trades 经 record_id 间接归属，无需补列）
+_BACKTEST_USER_TABLES = ("cl_backtest_records", "cl_backtest_tasks")
+
+
+def migrate_backtest_user_scoping(engine) -> dict:
+    """
+    回测数据归户迁移（启动时执行，幂等）：
+
+    1. 补齐 cl_backtest_records / cl_backtest_tasks 的 user_id 列
+       （MySQL/SQLite 双方言，已存在则跳过）
+    2. 首次执行时（cl_cache 无 'backtest_user_migrated' 标记）：
+       存量 user_id=0 的行全部归 admin；写入标记绝不重复迁移
+    """
+    result = {"columns_added": [], "data_migrated": False}
+
+    # 补列（inspector 独立连接，严禁混入写会话——SQLite 单连接池回滚坑）
+    with engine.connect() as _conn:
+        _insp = inspect(_conn)
+        for table_name in _BACKTEST_USER_TABLES:
+            if not _insp.has_table(table_name):
+                continue
+            existing = {c["name"] for c in _insp.get_columns(table_name)}
+            if "user_id" in existing:
+                continue
+            if engine.dialect.name == "mysql":
+                ddl = (
+                    f"ALTER TABLE `{table_name}` ADD COLUMN `user_id` BIGINT "
+                    "NOT NULL DEFAULT 0 COMMENT '所属用户 id'"
+                )
+            else:
+                ddl = f"ALTER TABLE {table_name} ADD COLUMN user_id INTEGER NOT NULL DEFAULT 0"
+            with engine.begin() as conn:
+                conn.execute(text(ddl))
+            result["columns_added"].append(table_name)
+
+    # 标记检查
+    with Session(bind=engine) as session:
+        marker = (
+            session.query(TableByCache)
+            .filter(TableByCache.k == "backtest_user_migrated")
+            .first()
+        )
+        if marker is not None:
+            return result
+
+    from sqlalchemy.orm import Session as _Session
+
+    # 存量表存在性前置检查（独立连接）
+    with engine.connect() as _conn:
+        _insp = inspect(_conn)
+        _existing = [t for t in _BACKTEST_USER_TABLES if _insp.has_table(t)]
+
+    with _Session(bind=engine) as session:
+        admin = session.query(TableByUser).filter(TableByUser.role == "admin").first()
+        if admin is None:
+            admin_id = 1  # 兜底：无 admin 时归 id=1（migrate_user_scoping 会先建 admin）
+        else:
+            admin_id = admin.id
+        for table_name in _existing:
+            session.execute(
+                text(f"UPDATE {table_name} SET user_id = :uid WHERE user_id = 0"),
+                {"uid": admin_id},
+            )
+        session.add(
+            TableByCache(
+                k="backtest_user_migrated",
+                v=json.dumps({"admin_id": admin_id}),
+                expire=0,
+            )
+        )
+        session.commit()
+    result["data_migrated"] = True
+    return result
+
+
 # cl_zixuan_groups 分组增强列（MySQL / SQLite 分别给出 DDL）
 _ZX_GROUP_EXT_COLUMNS = ("zx_color", "zx_sort")
 _MYSQL_ZX_GROUP_EXT_DDL = {
@@ -332,6 +410,196 @@ def migrate_ai_prediction_schema(engine) -> list:
     return executed
 
 
+# ---------- 多用户改造：user_id 列 + 一次性数据归户迁移 ----------
+
+# 需要补 user_id 列的 per-user 数据表（TV 4 表建表即含 user_id，无需补列）
+_USER_SCOPED_TABLES = (
+    "cl_zixuan_groups",
+    "cl_zixuan_watchlist",
+    "cl_alert_task",
+    "cl_alert_record",
+    "cl_order",
+    "cl_tv_marks",
+    "cl_tv_marks_price",
+    "cl_ai_analyses",
+    "cl_ai_predictions",
+    "cl_ai_memo_analyses",
+)
+
+
+def migrate_zx_group_user_pk(engine) -> bool:
+    """
+    幂等重建 cl_zixuan_groups：主键从 (market, zx_group) 扩为
+    (market, zx_group, user_id)，并删除旧的 market+zx_group 唯一约束。
+
+    SQLite/MySQL 均不支持直接修改主键，需建新表 -> 拷数据 -> 换名。
+    返回 True 表示本次执行了重建。
+    """
+    inspector = inspect(engine)
+    if not inspector.has_table("cl_zixuan_groups"):
+        return False
+    pk_cols = set(inspector.get_pk_constraint("cl_zixuan_groups").get("mapped_columns", []))
+    if "user_id" in pk_cols:
+        return False
+
+    _SQLITE_DDL = (
+        "CREATE TABLE cl_zixuan_groups_new ("
+        "market VARCHAR(20) NOT NULL, "
+        "zx_group VARCHAR(20) NOT NULL, "
+        "add_dt DATETIME, "
+        "zx_color VARCHAR(20), "
+        "zx_sort INTEGER, "
+        "user_id INTEGER NOT NULL, "
+        "PRIMARY KEY (market, zx_group, user_id))"
+    )
+    _MYSQL_DDL = (
+        "CREATE TABLE `cl_zixuan_groups_new` ("
+        "`market` VARCHAR(20) NOT NULL, "
+        "`zx_group` VARCHAR(20) NOT NULL, "
+        "`add_dt` DATETIME NULL, "
+        "`zx_color` VARCHAR(20) NULL, "
+        "`zx_sort` INTEGER NULL, "
+        "`user_id` INTEGER NOT NULL, "
+        "PRIMARY KEY (`market`, `zx_group`, `user_id`)"
+        ") COLLATE=utf8mb4_general_ci"
+    )
+    is_mysql = engine.dialect.name == "mysql"
+    ddl = _MYSQL_DDL if is_mysql else _SQLITE_DDL
+    with engine.begin() as conn:
+        conn.execute(text(ddl))
+        conn.execute(
+            text(
+                "INSERT INTO cl_zixuan_groups_new "
+                "(market, zx_group, add_dt, zx_color, zx_sort, user_id) "
+                "SELECT market, zx_group, add_dt, zx_color, zx_sort, user_id "
+                "FROM cl_zixuan_groups"
+            )
+        )
+        conn.execute(text("DROP TABLE cl_zixuan_groups"))
+        conn.execute(text("ALTER TABLE cl_zixuan_groups_new RENAME TO cl_zixuan_groups"))
+    return True
+
+
+def migrate_user_scoped_columns(engine) -> list:
+    """幂等为 per-user 历史表补 user_id 列（MySQL/SQLite 双方言），返回本次补列的表名。"""
+    inspector = inspect(engine)
+    executed = []
+    with engine.begin() as conn:
+        for table_name in _USER_SCOPED_TABLES:
+            if not inspector.has_table(table_name):
+                continue  # 表未建（新库由 create_all 建全列）
+            existing = {col["name"] for col in inspector.get_columns(table_name)}
+            if "user_id" in existing:
+                continue
+            if engine.dialect.name == "mysql":
+                conn.execute(
+                    text(
+                        f"ALTER TABLE `{table_name}` ADD COLUMN `user_id` BIGINT "
+                        "NOT NULL DEFAULT 0 COMMENT '所属用户 id'"
+                    )
+                )
+            else:
+                conn.execute(
+                    text(
+                        f"ALTER TABLE {table_name} ADD COLUMN user_id INTEGER "
+                        "NOT NULL DEFAULT 0"
+                    )
+                )
+            executed.append(table_name)
+    return executed
+
+
+def migrate_user_scoping(engine) -> dict:
+    """
+    多用户模式一次性数据归户迁移（启动时执行，幂等）：
+
+    1. 补齐 per-user 表 user_id 列（migrate_user_scoped_columns）
+    2. 首次执行时（cl_cache 无 'user_migrated' 标记）：
+       a. 若用户表为空，用 config.LOGIN_PWD 创建 admin（为空则用默认密码 admin123）
+       b. 历史数据（user_id=0 的行）全部归 admin；
+          TV 存储表 user_id=999 的行同样归 admin
+       c. 写入 'user_migrated' 标记——后续启动直接跳过，绝不重复迁移
+    """
+    result = {"columns_added": migrate_user_scoped_columns(engine), "data_migrated": False}
+
+    # 标记检查（直接查表，避免与 DB 实例的 cache 方法形成循环依赖）
+    with Session(bind=engine) as session:
+        marker = (
+            session.query(TableByCache)
+            .filter(TableByCache.k == "user_migrated")
+            .first()
+        )
+        if marker is not None:
+            return result
+
+    from werkzeug.security import generate_password_hash
+
+    # 表存在性检查全部前置到独立连接（用后即关），
+    # 严禁在写会话进行中调用 inspect(engine)：
+    # 内存 SQLite 走 SingletonThreadPool，多个 checkout 共享同一底层连接，
+    # inspector 连接归还时的 pool reset 会把写会话进行中的事务回滚
+    # （现象：admin 插入/UPDATE 静默丢失，仅最后一段写入存活）
+    from sqlalchemy.orm import Session as _Session
+
+    _TV_STORAGE_TABLES = (
+        "cl_tv_charts",
+        "cl_tv_drawing_items",
+        "cl_tv_drawing_templates",
+        "cl_tv_chart_templates",
+    )
+    with engine.connect() as _conn:
+        _insp = inspect(_conn)
+        _scoped_existing = [
+            t for t in _USER_SCOPED_TABLES if _insp.has_table(t)
+        ]
+        _tv_existing = [t for t in _TV_STORAGE_TABLES if _insp.has_table(t)]
+
+    now = datetime.datetime.now()
+    with _Session(bind=engine) as session:
+        admin = (
+            session.query(TableByUser).filter(TableByUser.role == "admin").first()
+        )
+        if admin is None:
+            # 首启建 admin：初始密码取 config.LOGIN_PWD，为空用 admin123
+            init_pwd = (getattr(config, "LOGIN_PWD", "") or "").strip() or "admin123"
+            admin = TableByUser(
+                username="admin",
+                pwd_hash=generate_password_hash(init_pwd),
+                role="admin",
+                level="plus_vip",
+                is_active=True,
+                token_quota=0,
+                max_login_ips=3,
+                created_dt=now,
+                start_dt=now,
+            )
+            session.add(admin)
+            session.flush()  # 取 admin.id
+        admin_id = admin.id
+
+        # 历史数据归户：per-user 表 user_id=0 → admin
+        for table_name in _scoped_existing:
+            session.execute(
+                text(f"UPDATE {table_name} SET user_id = :uid WHERE user_id = 0"),
+                {"uid": admin_id},
+            )
+        # TV 存储：逻辑用户 999 → admin（4 张表已含 user_id 列）
+        for tv_table in _tv_existing:
+            session.execute(
+                text(f"UPDATE {tv_table} SET user_id = :uid WHERE user_id = 999"),
+                {"uid": admin_id},
+            )
+
+        # 写防重跑标记
+        session.add(
+            TableByCache(k="user_migrated", v=json.dumps({"admin_id": admin_id}), expire=0)
+        )
+        session.commit()
+    result["data_migrated"] = True
+    return result
+
+
+
 class TableByCache(Base):
     # 各种乱七八杂的信息
     __tablename__ = "cl_cache"
@@ -344,6 +612,75 @@ class TableByCache(Base):
     __table_args__ = {"mysql_collate": "utf8mb4_general_ci"}
 
 
+class TableByUser(Base):
+    # 用户表（多用户模式：admin 建号制，无自助注册）
+    __tablename__ = "cl_users"
+    __table_args__ = (
+        UniqueConstraint("username", name="table_user_username_unique"),
+        {"mysql_collate": "utf8mb4_general_ci"},
+    )
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    username = Column(String(50), comment="用户名")
+    pwd_hash = Column(String(255), comment="密码哈希（werkzeug PBKDF2，不存明文）")
+    role = Column(String(20), default="user", comment="角色：admin/user")
+    level = Column(String(20), default="free", comment="等级：free/vip/plus_vip")
+    is_active = Column(Boolean, default=True, comment="是否启用")
+    token_quota = Column(BigInteger, default=0, comment="token 自然月额度（plus_vip）")
+    max_login_ips = Column(Integer, default=3, comment="允许的最大不同登录 IP 数")
+    created_dt = Column(DateTime, comment="创建时间")
+    start_dt = Column(DateTime, comment="开通时间")
+    expiry_dt = Column(DateTime, comment="到期时间（free 为开通+7天，包月为+30天）")
+
+
+class TableByUserLog(Base):
+    # 用户操作日志（登录/AI 调用/管理员操作等，页面可按关键字筛选）
+    __tablename__ = "cl_user_logs"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, comment="用户 id")
+    username = Column(String(50), comment="用户名（冗余，用户删除后仍可追溯）")
+    action = Column(String(40), comment="动作：login/login_denied/logout/ai_call/admin_op 等")
+    detail = Column(Text, comment="明细")
+    ip = Column(String(64), comment="来源 IP")
+    dt = Column(DateTime, comment="时间")
+    __table_args__ = (
+        Index("table_user_log_user_dt_index", "user_id", "dt"),
+        Index("table_user_log_action_dt_index", "action", "dt"),
+        {"mysql_collate": "utf8mb4_general_ci"},
+    )
+
+
+class TableByTokenUsage(Base):
+    # token 用量流水（每次 AI 调用成功后落一行；vip 按行数计日次数，plus_vip 按 tokens 计月额度）
+    __tablename__ = "cl_token_usage"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, comment="用户 id")
+    biz_type = Column(String(20), comment="业务类型：analyse/predict/memo")
+    model = Column(String(100), comment="调用模型")
+    prompt_tokens = Column(Integer, default=0, comment="输入 token")
+    completion_tokens = Column(Integer, default=0, comment="输出 token")
+    total_tokens = Column(Integer, default=0, comment="总 token")
+    dt = Column(DateTime, comment="调用时间")
+    __table_args__ = (
+        Index("table_token_usage_user_dt_index", "user_id", "dt"),
+        {"mysql_collate": "utf8mb4_general_ci"},
+    )
+
+
+class TableByLoginSession(Base):
+    # 服务端登录会话登记（session 安全加强：闲置/绝对超时、单点登录、踢下线判定依赖此表）
+    __tablename__ = "cl_login_sessions"
+    session_id = Column(String(64), primary_key=True, comment="会话 id（随机 token）")
+    user_id = Column(Integer, comment="用户 id")
+    username = Column(String(50), comment="用户名（冗余，用户删除后仍可追溯）")
+    ip = Column(String(64), comment="登录来源 IP")
+    created_dt = Column(DateTime, comment="会话创建时间（绝对超时起点）")
+    last_active_dt = Column(DateTime, comment="最后活跃时间（闲置超时滑动窗口）")
+    __table_args__ = (
+        Index("table_login_session_user_index", "user_id"),
+        {"mysql_collate": "utf8mb4_general_ci"},
+    )
+
+
 class TableByZxGroup(Base):
     # 自选组列表
     __tablename__ = "cl_zixuan_groups"
@@ -352,12 +689,11 @@ class TableByZxGroup(Base):
     add_dt = Column(DateTime, comment="添加时间")
     zx_color = Column(String(20), default="", comment="分组颜色")
     zx_sort = Column(Integer, default=0, comment="显示顺序")
-    # 添加配置设置编码（注意：__table_args__ 只能赋值一次，
-    # 唯一约束与 mysql_collate 需合并在同一个元组里，二次赋值会静默覆盖前者）
-    __table_args__ = (
-        UniqueConstraint("market", "zx_group", name="table_market_group_unique"),
-        {"mysql_collate": "utf8mb4_general_ci"},
+    # user_id 加入主键：同一市场下不同用户可存在同名分组（各自的"我的关注"）
+    user_id = Column(
+        Integer, primary_key=True, default=0, comment="所属用户 id（多用户数据隔离）"
     )
+    __table_args__ = {"mysql_collate": "utf8mb4_general_ci"}
 
 
 class TableByZixuan(Base):
@@ -374,6 +710,7 @@ class TableByZixuan(Base):
     stock_memo = Column(Text, comment="附加信息")  # 附加信息（模板骨架为长文本）
     memo_created_dt = Column(DateTime, comment="备注创建时间")  # 备注创建时间
     memo_updated_dt = Column(DateTime, comment="备注更新时间")  # 备注更新时间
+    user_id = Column(Integer, default=0, comment="所属用户 id（多用户数据隔离）")
     # 添加配置设置编码
     __table_args__ = {"mysql_collate": "utf8mb4_general_ci"}
 
@@ -402,6 +739,7 @@ class TableByAlertTask(Base):
     is_run = Column(Integer, comment="是否运行")  # 是否运行
     is_send_msg = Column(Integer, comment="是否发送消息")  # 是否发送消息
     dt = Column(DateTime, comment="任务添加、修改时间")  # 任务添加、修改时间
+    user_id = Column(Integer, default=0, comment="所属用户 id（多用户数据隔离）")
     # 添加配置设置编码
     __table_args__ = {"mysql_collate": "utf8mb4_general_ci"}
 
@@ -423,6 +761,7 @@ class TableByAlertRecord(Base):
     bi_is_td = Column(String(10), comment="笔是否停顿")  # 笔是否停顿
     line_dt = Column(DateTime, comment="提醒线段的开始时间")  # 提醒线段的开始时间
     alert_dt = Column(DateTime, comment="提醒时间")  # 提醒时间
+    user_id = Column(Integer, default=0, comment="所属用户 id（多用户数据隔离）")
     # 添加配置设置编码
     __table_args__ = {"mysql_collate": "utf8mb4_general_ci"}
 
@@ -441,6 +780,7 @@ class TableByTVMarks(Base):
     mark_shape = Column(String(20), comment="形状")  # 形状
     mark_color = Column(String(20), comment="颜色")  # 颜色
     dt = Column(DateTime, comment="添加时间")
+    user_id = Column(Integer, default=0, comment="所属用户 id（多用户数据隔离）")
     # 添加配置设置编码
     __table_args__ = {"mysql_collate": "utf8mb4_general_ci"}
 
@@ -459,6 +799,7 @@ class TableByTVMarksPrice(Base):
     mark_label = Column(String(2), comment="标签")  # 标签
     mark_label_font_color = Column(String(20), comment="标签字体颜色")  # 标签字体颜色
     mark_min_size = Column(Integer, comment="最小尺寸")  # 最小尺寸
+    user_id = Column(Integer, default=0, comment="所属用户 id（多用户数据隔离）")
 
     dt = Column(DateTime, comment="添加时间")
     # 添加配置设置编码
@@ -477,6 +818,7 @@ class TableByOrder(Base):
     order_amount = Column(Float, comment="订单数量")  # 订单数量
     order_memo = Column(String(200), comment="订单备注")  # 订单备注
     dt = Column(DateTime, comment="添加时间")  # 添加时间
+    user_id = Column(Integer, default=0, comment="所属用户 id（多用户数据隔离）")
     # 添加配置设置编码
     __table_args__ = {"mysql_collate": "utf8mb4_general_ci"}
 
@@ -595,6 +937,7 @@ class TableByAIAnalyse(Base):
     model = Column(String(100), comment="分析模型")
     prompt = Column(Text, comment="缠论当下说明")
     msg = Column(Text, comment="分析结果")
+    user_id = Column(Integer, default=0, comment="所属用户 id（多用户数据隔离）")
 
     # 添加配置设置编码
     __table_args__ = {"mysql_collate": "utf8mb4_general_ci"}
@@ -619,6 +962,7 @@ class TableByAIPrediction(Base):
     verify_result = Column(Text, comment="校准明细 JSON（各分类 hit/invalid/undecided）")
     expiry_dt = Column(DateTime, comment="预测失效时间（最后预测点时间）")
     verify_dt = Column(DateTime, comment="校准时间")
+    user_id = Column(Integer, default=0, comment="所属用户 id（多用户数据隔离）")
 
     # 添加配置设置编码
     __table_args__ = {"mysql_collate": "utf8mb4_general_ci"}
@@ -648,6 +992,7 @@ class TableByAIMemoAnalyse(Base):
     verified = Column(String(20), comment="校准状态：pending=未决 done=已校准")
     verify_result = Column(String(20), comment="对账结论：hit/invalid/undecided")
     verify_dt = Column(DateTime, comment="校准时间")
+    user_id = Column(Integer, default=0, comment="所属用户 id（多用户数据隔离）")
 
     # 添加配置设置编码
     __table_args__ = {"mysql_collate": "utf8mb4_general_ci"}
@@ -680,11 +1025,13 @@ class TableByBacktestRecord(Base):
     start_pos = Column(Integer, comment="起始K线位置")
     end_pos = Column(Integer, comment="结束K线位置")
     total_bars = Column(Integer, comment="K线总数")
+    user_id = Column(Integer, comment="所属用户 id")
     dt = Column(DateTime, comment="记录时间")
 
     # 添加配置设置编码
     __table_args__ = (
         UniqueConstraint("session_key", name="table_backtest_session_unique"),
+        Index("table_backtest_records_user_index", "user_id"),
         {"mysql_collate": "utf8mb4_general_ci"},
     )
 
@@ -744,6 +1091,7 @@ class TableByBacktestTask(Base):
     trade_num = Column(Integer, comment="平仓笔数")
     elapsed = Column(Float, comment="执行耗时(秒)")
     err_msg = Column(Text, comment="异常信息")
+    user_id = Column(Integer, comment="所属用户 id")
     create_dt = Column(DateTime, comment="创建时间")
     finish_dt = Column(DateTime, comment="完成/中断时间")
 
@@ -803,6 +1151,14 @@ class DB:
 
         Base.metadata.create_all(self.engine)
 
+        # 多用户改造：per-user 历史表幂等补齐 user_id 列
+        # （必须在其他 ORM 迁移之前：ORM 模型已含 user_id 列，
+        # 若未补列先用 ORM 查询这些表会报 no such column）
+        migrate_user_scoped_columns(self.engine)
+
+        # cl_zixuan_groups 主键扩为 (market, zx_group, user_id)（历史表重建）
+        migrate_zx_group_user_pk(self.engine)
+
         # 新表由 create_all 建，cl_tv_charts 的历史表靠幂等 ALTER 补齐新列
         migrate_tv_storage_schema(self.engine)
         # cl_backtest_tasks 历史表幂等补齐风控配置列
@@ -813,6 +1169,9 @@ class DB:
         migrate_zixuan_watchlist_schema(self.engine)
         # cl_ai_predictions 历史表幂等补齐校准对账列
         migrate_ai_prediction_schema(self.engine)
+        # 一次性数据归户迁移（历史数据归 admin + 防重跑标记，列补齐完成后执行）
+        migrate_user_scoping(self.engine)
+        migrate_backtest_user_scoping(self.engine)
 
         self.__cache_tables = {}
 
@@ -1068,7 +1427,9 @@ class DB:
 
         return True
 
-    def zx_get_groups(self, market: str) -> list[TableByZxGroup]:
+    def zx_get_groups(
+        self, market: str, user_id: int = 0
+    ) -> list[TableByZxGroup]:
         """
         获取自选分组（按显示顺序，其次按添加时间）
         """
@@ -1076,11 +1437,14 @@ class DB:
             return (
                 session.query(TableByZxGroup)
                 .filter(TableByZxGroup.market == market)
+                .filter(TableByZxGroup.user_id == user_id)
                 .order_by(TableByZxGroup.zx_sort.asc(), TableByZxGroup.add_dt.asc())
                 .all()
             )
 
-    def zx_add_group(self, market: str, zx_group: str) -> bool:
+    def zx_add_group(
+        self, market: str, zx_group: str, user_id: int = 0
+    ) -> bool:
         """
         添加自选分组（排序值追加到末尾）
         """
@@ -1088,11 +1452,13 @@ class DB:
             max_sort = (
                 session.query(func.max(TableByZxGroup.zx_sort))
                 .filter(TableByZxGroup.market == market)
+                .filter(TableByZxGroup.user_id == user_id)
                 .scalar()
             )
             session.add(
                 TableByZxGroup(
                     market=market,
+                    user_id=user_id,
                     zx_group=zx_group,
                     add_dt=datetime.datetime.now(),
                     zx_color="",
@@ -1103,19 +1469,25 @@ class DB:
 
         return True
 
-    def zx_del_group(self, market: str, zx_group: str) -> bool:
+    def zx_del_group(
+        self, market: str, zx_group: str, user_id: int = 0
+    ) -> bool:
         """
         删除自选分组
         """
         with self.Session() as session:
             session.query(TableByZxGroup).filter(
-                TableByZxGroup.market == market, TableByZxGroup.zx_group == zx_group
+                TableByZxGroup.market == market,
+                TableByZxGroup.zx_group == zx_group,
+                TableByZxGroup.user_id == user_id,
             ).delete()
             session.commit()
 
         return True
 
-    def zx_rename_group(self, market: str, zx_group: str, new_group: str) -> bool:
+    def zx_rename_group(
+        self, market: str, zx_group: str, new_group: str, user_id: int = 0
+    ) -> bool:
         """
         重命名自选分组：同步更新分组表、自选表、以及引用该组名的警报任务配置
         """
@@ -1123,20 +1495,25 @@ class DB:
             session.query(TableByZxGroup).filter(
                 TableByZxGroup.market == market,
                 TableByZxGroup.zx_group == zx_group,
+                TableByZxGroup.user_id == user_id,
             ).update({TableByZxGroup.zx_group: new_group})
             session.query(TableByZixuan).filter(
                 TableByZixuan.market == market,
                 TableByZixuan.zx_group == zx_group,
+                TableByZixuan.user_id == user_id,
             ).update({TableByZixuan.zx_group: new_group})
             session.query(TableByAlertTask).filter(
                 TableByAlertTask.market == market,
                 TableByAlertTask.zx_group == zx_group,
+                TableByAlertTask.user_id == user_id,
             ).update({TableByAlertTask.zx_group: new_group})
             session.commit()
 
         return True
 
-    def zx_update_group_color(self, market: str, zx_group: str, color: str) -> bool:
+    def zx_update_group_color(
+        self, market: str, zx_group: str, color: str, user_id: int = 0
+    ) -> bool:
         """
         更新自选分组颜色
         """
@@ -1144,12 +1521,15 @@ class DB:
             session.query(TableByZxGroup).filter(
                 TableByZxGroup.market == market,
                 TableByZxGroup.zx_group == zx_group,
+                TableByZxGroup.user_id == user_id,
             ).update({TableByZxGroup.zx_color: color or ""})
             session.commit()
 
         return True
 
-    def zx_move_group(self, market: str, zx_group: str, direction: str) -> bool:
+    def zx_move_group(
+        self, market: str, zx_group: str, direction: str, user_id: int = 0
+    ) -> bool:
         """
         上移/下移自选分组：与相邻分组交换显示顺序值（zx_sort）
 
@@ -1159,6 +1539,7 @@ class DB:
             rows = (
                 session.query(TableByZxGroup)
                 .filter(TableByZxGroup.market == market)
+                .filter(TableByZxGroup.user_id == user_id)
                 .order_by(TableByZxGroup.zx_sort.asc(), TableByZxGroup.add_dt.asc())
                 .all()
             )
@@ -1184,7 +1565,9 @@ class DB:
 
         return True
 
-    def zx_reorder_groups(self, market: str, group_names: list) -> bool:
+    def zx_reorder_groups(
+        self, market: str, group_names: list, user_id: int = 0
+    ) -> bool:
         """
         按给定组名顺序全量重排显示顺序值（1..n）
 
@@ -1196,6 +1579,7 @@ class DB:
                 _r.zx_group: _r
                 for _r in session.query(TableByZxGroup)
                 .filter(TableByZxGroup.market == market)
+                .filter(TableByZxGroup.user_id == user_id)
                 .all()
             }
             if sorted(group_names) != sorted(rows.keys()):
@@ -1206,7 +1590,9 @@ class DB:
 
         return True
 
-    def zx_get_group_stocks(self, market: str, zx_group: str) -> list[TableByZixuan]:
+    def zx_get_group_stocks(
+        self, market: str, zx_group: str, user_id: int = 0
+    ) -> list[TableByZixuan]:
         """
         获取自选组下的股票列表
         """
@@ -1215,6 +1601,7 @@ class DB:
                 session.query(TableByZixuan)
                 .filter(TableByZixuan.zx_group == zx_group)
                 .filter(TableByZixuan.market == market)
+                .filter(TableByZixuan.user_id == user_id)
                 .order_by(TableByZixuan.position.asc())
                 .all()
             )
@@ -1229,6 +1616,7 @@ class DB:
         memo: str = "",
         color: str = "",
         location: str = "bottom",
+        user_id: int = 0,
     ):
         with self.Session() as session:
             # 添加前，统一删除在自选组下的股票信息
@@ -1236,13 +1624,15 @@ class DB:
                 TableByZixuan.market == market,
                 TableByZixuan.zx_group == zx_group,
                 TableByZixuan.stock_code == stock_code,
+                TableByZixuan.user_id == user_id,
             ).delete()
 
             position = 0
             if location == "top":
                 # 自选组的股票位置+1
                 session.query(TableByZixuan).filter(
-                    TableByZixuan.zx_group == zx_group
+                    TableByZixuan.zx_group == zx_group,
+                    TableByZixuan.user_id == user_id,
                 ).update(
                     {TableByZixuan.position: TableByZixuan.position + 1},
                     synchronize_session=False,
@@ -1253,11 +1643,13 @@ class DB:
                     session.query(func.max(TableByZixuan.position))
                     .filter(TableByZixuan.market == market)
                     .filter(TableByZixuan.zx_group == zx_group)
+                    .filter(TableByZixuan.user_id == user_id)
                     .scalar()
                 )
                 position = max_position + 1 if max_position is not None else 0
             zx_stock = TableByZixuan(
                 market=market,
+                user_id=user_id,
                 zx_group=zx_group,
                 stock_code=stock_code,
                 stock_name=stock_name,
@@ -1271,9 +1663,11 @@ class DB:
 
         return True
 
-    def zx_del_group_stock(self, market: str, zx_group: str, stock_code: str):
+    def zx_del_group_stock(
+        self, market: str, zx_group: str, stock_code: str, user_id: int = 0
+    ):
         with self.Session() as session:
-            session.query(TableByZixuan).filter(TableByZixuan.market == market).filter(
+            session.query(TableByZixuan).filter(TableByZixuan.user_id == user_id).filter(TableByZixuan.market == market).filter(
                 TableByZixuan.zx_group == zx_group
             ).filter(TableByZixuan.stock_code == stock_code).delete()
             session.commit()
@@ -1281,10 +1675,10 @@ class DB:
         return True
 
     def zx_update_stock_color(
-        self, market: str, zx_group: str, stock_code: str, color: str
+        self, market: str, zx_group: str, stock_code: str, color: str, user_id: int = 0
     ):
         with self.Session() as session:
-            session.query(TableByZixuan).filter(TableByZixuan.market == market).filter(
+            session.query(TableByZixuan).filter(TableByZixuan.user_id == user_id).filter(TableByZixuan.market == market).filter(
                 TableByZixuan.zx_group == zx_group
             ).filter(TableByZixuan.stock_code == stock_code).update(
                 {"stock_color": color}, synchronize_session=False
@@ -1294,10 +1688,10 @@ class DB:
         return True
 
     def zx_update_stock_name(
-        self, market: str, zx_group: str, stock_code: str, stock_name: str
+        self, market: str, zx_group: str, stock_code: str, stock_name: str, user_id: int = 0
     ):
         with self.Session() as session:
-            session.query(TableByZixuan).filter(TableByZixuan.market == market).filter(
+            session.query(TableByZixuan).filter(TableByZixuan.user_id == user_id).filter(TableByZixuan.market == market).filter(
                 TableByZixuan.zx_group == zx_group
             ).filter(TableByZixuan.stock_code == stock_code).update(
                 {"stock_name": stock_name}, synchronize_session=False
@@ -1307,7 +1701,7 @@ class DB:
         return True
 
     def zx_update_stock_memo(
-        self, market: str, zx_group: str, stock_code: str, memo: str
+        self, market: str, zx_group: str, stock_code: str, memo: str, user_id: int = 0
     ):
         # 同时维护备注的创建/更新时间戳；备注清空时一并清空时间戳
         now = datetime.datetime.now()
@@ -1315,6 +1709,7 @@ class DB:
             obj = (
                 session.query(TableByZixuan)
                 .filter(TableByZixuan.market == market)
+                .filter(TableByZixuan.user_id == user_id)
                 .filter(TableByZixuan.zx_group == zx_group)
                 .filter(TableByZixuan.stock_code == stock_code)
                 .first()
@@ -1333,16 +1728,18 @@ class DB:
 
         return True
 
-    def zx_stock_sort_top(self, market: str, zx_group: str, stock_code: str):
+    def zx_stock_sort_top(
+        self, market: str, zx_group: str, stock_code: str, user_id: int = 0
+    ):
         with self.Session() as session:
             # market、zx_group 结果下的 position + 1
-            session.query(TableByZixuan).filter(TableByZixuan.market == market).filter(
+            session.query(TableByZixuan).filter(TableByZixuan.user_id == user_id).filter(TableByZixuan.market == market).filter(
                 TableByZixuan.zx_group == zx_group
             ).update(
                 {"position": TableByZixuan.position + 1}, synchronize_session=False
             )
             # 再将指定的股票 postition 更新为 0
-            session.query(TableByZixuan).filter(TableByZixuan.market == market).filter(
+            session.query(TableByZixuan).filter(TableByZixuan.user_id == user_id).filter(TableByZixuan.market == market).filter(
                 TableByZixuan.zx_group == zx_group
             ).filter(TableByZixuan.stock_code == stock_code).update(
                 {"position": 0}, synchronize_session=False
@@ -1351,7 +1748,9 @@ class DB:
 
         return True
 
-    def zx_stock_sort_bottom(self, market: str, zx_group: str, stock_code: str):
+    def zx_stock_sort_bottom(
+        self, market: str, zx_group: str, stock_code: str, user_id: int = 0
+    ):
         with self.Session() as session:
             # 获取 market zx_group 结果下最大的position
             max_position = (
@@ -1361,7 +1760,7 @@ class DB:
                 .scalar()
             )
             # 将 market zx_group stock_code 结果下的 position 更新为 max_position + 1
-            session.query(TableByZixuan).filter(TableByZixuan.market == market).filter(
+            session.query(TableByZixuan).filter(TableByZixuan.user_id == user_id).filter(TableByZixuan.market == market).filter(
                 TableByZixuan.zx_group == zx_group
             ).filter(TableByZixuan.stock_code == stock_code).update(
                 {"position": max_position + 1}, synchronize_session=False
@@ -1370,17 +1769,21 @@ class DB:
 
         return True
 
-    def zx_clear_by_group(self, market: str, zx_group: str):
+    def zx_clear_by_group(
+        self, market: str, zx_group: str, user_id: int = 0
+    ):
         with self.Session() as session:
             # 删除 market、zx_group 下所有的记录
-            session.query(TableByZixuan).filter(TableByZixuan.market == market).filter(
+            session.query(TableByZixuan).filter(TableByZixuan.user_id == user_id).filter(TableByZixuan.market == market).filter(
                 TableByZixuan.zx_group == zx_group
             ).delete(synchronize_session=False)
             session.commit()
 
         return True
 
-    def zx_query_group_by_code(self, market: str, stock_code: str) -> list[str]:
+    def zx_query_group_by_code(
+        self, market: str, stock_code: str, user_id: int = 0
+    ) -> list[str]:
         with self.Session() as session:
             # 查询 market 下 stock_code 的所有去重的 zx_group 记录
             return [
@@ -1388,6 +1791,7 @@ class DB:
                 for _ in (
                     session.query(TableByZixuan.zx_group)
                     .filter(TableByZixuan.market == market)
+                    .filter(TableByZixuan.user_id == user_id)
                     .filter(TableByZixuan.stock_code == stock_code)
                     .distinct()
                     .all()
@@ -1404,11 +1808,13 @@ class DB:
         order_amount: float,
         order_memo: str,
         order_time: str | datetime.datetime,
+        user_id: int = 0,
     ):
         with self.Session() as session:
             # 保存订单
             order = TableByOrder(
                 market=market,
+                user_id=user_id,
                 stock_code=stock_code,
                 stock_name=stock_name,
                 order_type=order_type,
@@ -1422,12 +1828,15 @@ class DB:
 
         return True
 
-    def order_query_by_code(self, market: str, stock_code: str) -> list[TableByOrder]:
+    def order_query_by_code(
+        self, market: str, stock_code: str, user_id: int = 0
+    ) -> list[TableByOrder]:
         with self.Session() as session:
             # 查询 market 下 stock_code 的所有订单
             orders = (
                 session.query(TableByOrder)
                 .filter(TableByOrder.market == market)
+                .filter(TableByOrder.user_id == user_id)
                 .filter(TableByOrder.stock_code == stock_code)
                 .all()
             )
@@ -1453,10 +1862,12 @@ class DB:
             for _o in orders
         ]
 
-    def order_clear_by_code(self, market: str, stock_code: str):
+    def order_clear_by_code(
+        self, market: str, stock_code: str, user_id: int = 0
+    ):
         with self.Session() as session:
             # 清除 market 下 stock_code 的所有订单
-            session.query(TableByOrder).filter(TableByOrder.market == market).filter(
+            session.query(TableByOrder).filter(TableByOrder.user_id == user_id).filter(TableByOrder.market == market).filter(
                 TableByOrder.stock_code == stock_code
             ).delete()
             session.commit()
@@ -1481,12 +1892,14 @@ class DB:
         check_idx_macd_info: str,
         is_run: int,
         is_send_msg: int,
+        user_id: int = 0,
     ):
         with self.Session() as session:
             # 保存任务
             session.add(
                 TableByAlertTask(
                     market=market,
+                    user_id=user_id,
                     task_name=task_name,
                     zx_group=zx_group,
                     frequency=frequency,
@@ -1509,7 +1922,9 @@ class DB:
 
         return True
 
-    def task_query(self, market: str = None, id: int = None) -> list[TableByAlertTask]:
+    def task_query(
+        self, market: str = None, id: int = None, user_id: int = None
+    ) -> list[TableByAlertTask]:
         with self.Session() as session:
             # 查询任务
             query = session.query(TableByAlertTask)
@@ -1518,14 +1933,19 @@ class DB:
                 filter += (TableByAlertTask.market == market,)
             if id is not None:
                 filter += (TableByAlertTask.id == id,)
+            if user_id is not None:
+                filter += (TableByAlertTask.user_id == user_id,)
             if len(filter) > 0:
                 return query.filter(*filter).all()
             return query.all()
 
-    def task_delete(self, id: int):
+    def task_delete(self, id: int, user_id: int = None):
         with self.Session() as session:
-            # 删除任务
-            session.query(TableByAlertTask).filter(TableByAlertTask.id == id).delete()
+            # 删除任务（带 user_id 时仅允许删除本人任务）
+            _q = session.query(TableByAlertTask).filter(TableByAlertTask.id == id)
+            if user_id is not None:
+                _q = _q.filter(TableByAlertTask.user_id == user_id)
+            _q.delete()
             session.commit()
 
         return True
@@ -1549,12 +1969,16 @@ class DB:
         check_idx_macd_info: str,
         is_run: int,
         is_send_msg: int,
+        user_id: int = None,
     ):
         with self.Session() as session:
-            session.query(TableByAlertTask).filter(
+            _tu = session.query(TableByAlertTask).filter(
                 TableByAlertTask.market == market,
                 TableByAlertTask.id == id,
-            ).update(
+            )
+            if user_id is not None:
+                _tu = _tu.filter(TableByAlertTask.user_id == user_id)
+            _tu.update(
                 {
                     TableByAlertTask.task_name: task_name,
                     TableByAlertTask.zx_group: zx_group,
@@ -1589,6 +2013,7 @@ class DB:
         bi_is_td: str,
         line_type: str,
         line_dt: datetime.datetime,
+        user_id: int = 0,
     ):
         """
         保存预警记录
@@ -1605,6 +2030,7 @@ class DB:
         with self.Session() as session:
             recored = TableByAlertRecord(
                 market=market,
+                user_id=user_id,
                 task_name=task_name,
                 stock_code=stock_code,
                 stock_name=stock_name,
@@ -1628,6 +2054,7 @@ class DB:
         frequency: str,
         line_type: str,
         line_dt: datetime.datetime,
+        user_id: int = 0,
     ) -> TableByAlertRecord:
         """
         查询预警记录
@@ -1642,6 +2069,7 @@ class DB:
                 session.query(TableByAlertRecord)
                 .filter(
                     TableByAlertRecord.market == market,
+                    TableByAlertRecord.user_id == user_id,
                     TableByAlertRecord.stock_code == stock_code,
                     TableByAlertRecord.frequency == frequency,
                     TableByAlertRecord.line_type == line_type,
@@ -1652,7 +2080,7 @@ class DB:
             )
 
     def alert_record_query(
-        self, market: str, task_name: str = None
+        self, market: str, task_name: str = None, user_id: int = None
     ) -> list[TableByAlertRecord]:
         """
         查询预警记录
@@ -1665,9 +2093,11 @@ class DB:
         with self.Session() as session:
             query = session.query(TableByAlertRecord)
             query = query.filter(TableByAlertRecord.market == market)
+            if user_id is not None:
+                query = query.filter(TableByAlertRecord.user_id == user_id)
             if task_name:
                 query = query.filter(TableByAlertRecord.task_name == task_name)
-            return query.order_by(TableByAlertRecord.alert_dt.desc()).limit(100)
+            return query.order_by(TableByAlertRecord.alert_dt.desc()).limit(100).all()
 
     def marks_add(
         self,
@@ -2381,7 +2811,8 @@ class DB:
     # 回测学习记录
     # ------------------------------------------------------------------
     def backtest_record_save(self, summary: dict, trades: list) -> int:
-        """保存回测汇总与交易明细（按 session_key 幂等），返回记录 id"""
+        """保存回测汇总与交易明细（按 session_key 幂等），返回记录 id
+        summary 需含 user_id（归属用户；None/缺省视为 admin 之外的历史数据）"""
         with self.Session() as session:
             exists = (
                 session.query(TableByBacktestRecord)
@@ -2412,36 +2843,42 @@ class DB:
             session.commit()
             return int(record.id)
 
-    def backtest_record_id_by_session(self, session_key: str):
+    def backtest_record_id_by_session(self, session_key: str, user_id: int = None):
         # 按会话id查询已保存的回测记录 id，不存在返回 None
+        # 传 user_id 时仅匹配本人记录（防止跨用户探测他人 session_key）
         if not session_key:
             return None
         with self.Session() as session:
-            record = (
-                session.query(TableByBacktestRecord.id)
-                .filter(TableByBacktestRecord.session_key == session_key)
-                .first()
+            _q = session.query(TableByBacktestRecord.id).filter(
+                TableByBacktestRecord.session_key == session_key
             )
+            if user_id is not None:
+                _q = _q.filter(TableByBacktestRecord.user_id == user_id)
+            record = _q.first()
             return int(record[0]) if record is not None else None
 
-    def backtest_record_list(self, limit: int = 200) -> list[TableByBacktestRecord]:
-        # 回测记录列表，最新的在前
+    def backtest_record_list(
+        self, limit: int = 200, user_id: int = None
+    ) -> list[TableByBacktestRecord]:
+        # 回测记录列表，最新的在前；传 user_id 时仅返回本人记录
         with self.Session() as session:
+            _q = session.query(TableByBacktestRecord)
+            if user_id is not None:
+                _q = _q.filter(TableByBacktestRecord.user_id == user_id)
             return (
-                session.query(TableByBacktestRecord)
-                .order_by(TableByBacktestRecord.id.desc())
-                .limit(limit)
-                .all()
+                _q.order_by(TableByBacktestRecord.id.desc()).limit(limit).all()
             )
 
-    def backtest_record_get(self, record_id: int):
+    def backtest_record_get(self, record_id: int, user_id: int = None):
         # 获取单条回测记录与交易明细，不存在时返回 (None, [])
+        # 传 user_id 时仅允许取本人记录（防跨用户 IDOR）
         with self.Session() as session:
-            record = (
-                session.query(TableByBacktestRecord)
-                .filter(TableByBacktestRecord.id == record_id)
-                .first()
+            _q = session.query(TableByBacktestRecord).filter(
+                TableByBacktestRecord.id == record_id
             )
+            if user_id is not None:
+                _q = _q.filter(TableByBacktestRecord.user_id == user_id)
+            record = _q.first()
             if record is None:
                 return None, []
             trades = (
@@ -2452,30 +2889,31 @@ class DB:
             )
             return record, trades
 
-    def backtest_record_stats(self) -> dict:
-        # 回测学习统计：学习次数、交易成功率、累计盈亏等
+    def backtest_record_stats(self, user_id: int = None) -> dict:
+        # 回测学习统计：学习次数、交易成功率、累计盈亏等；传 user_id 时仅统计本人
         with self.Session() as session:
-            total_count = (
-                session.query(func.count(TableByBacktestRecord.id)).scalar() or 0
-            )
+            _base = session.query(TableByBacktestRecord)
+            if user_id is not None:
+                _base = _base.filter(TableByBacktestRecord.user_id == user_id)
+            total_count = _base.with_entities(func.count(TableByBacktestRecord.id)).scalar() or 0
             profit_count = (
-                session.query(func.count(TableByBacktestRecord.id))
+                _base.with_entities(func.count(TableByBacktestRecord.id))
                 .filter(TableByBacktestRecord.profit > 0)
                 .scalar()
                 or 0
             )
             total_profit = (
-                session.query(func.sum(TableByBacktestRecord.profit)).scalar() or 0.0
+                _base.with_entities(func.sum(TableByBacktestRecord.profit)).scalar() or 0.0
             )
             avg_profit_rate = (
-                session.query(func.avg(TableByBacktestRecord.profit_rate)).scalar()
+                _base.with_entities(func.avg(TableByBacktestRecord.profit_rate)).scalar()
                 or 0.0
             )
             total_close_count = (
-                session.query(func.sum(TableByBacktestRecord.close_count)).scalar() or 0
+                _base.with_entities(func.sum(TableByBacktestRecord.close_count)).scalar() or 0
             )
             total_win_count = (
-                session.query(func.sum(TableByBacktestRecord.win_count)).scalar() or 0
+                _base.with_entities(func.sum(TableByBacktestRecord.win_count)).scalar() or 0
             )
 
         trade_win_rate = (
@@ -2527,6 +2965,497 @@ class DB:
             session.commit()
 
         return True
+
+    # ===================== 用户管理（多用户模式） =====================
+
+    def user_add(
+        self,
+        username: str,
+        password: str,
+        role: str = "user",
+        level: str = "free",
+        token_quota: int = 0,
+        max_login_ips: int = 3,
+        start_dt=None,
+        expiry_dt=None,
+    ):
+        """创建用户。用户名或密码为空、用户名已存在时返回 None。"""
+        from werkzeug.security import generate_password_hash
+
+        username = (username or "").strip()
+        if not username or not password:
+            return None
+        now = datetime.datetime.now()
+        with self.Session() as session:
+            if (
+                session.query(TableByUser)
+                .filter(TableByUser.username == username)
+                .first()
+                is not None
+            ):
+                return None
+            user = TableByUser(
+                username=username,
+                pwd_hash=generate_password_hash(password),
+                role=role,
+                level=level,
+                is_active=True,
+                token_quota=token_quota or 0,
+                max_login_ips=max_login_ips if max_login_ips is not None else 3,
+                created_dt=now,
+                start_dt=start_dt or now,
+                # free 试用期缺省 7 天（开通日起）；显式传入的 expiry_dt 优先
+                expiry_dt=expiry_dt
+                or (
+                    (start_dt or now) + datetime.timedelta(days=7)
+                    if (level or "").lower() == "free"
+                    else None
+                ),
+            )
+            session.add(user)
+            session.commit()
+            session.refresh(user)
+            return user
+
+    def user_get(self, user_id: int):
+        with self.Session() as session:
+            return (
+                session.query(TableByUser)
+                .filter(TableByUser.id == user_id)
+                .first()
+            )
+
+    def user_get_by_name(self, username: str):
+        with self.Session() as session:
+            return (
+                session.query(TableByUser)
+                .filter(TableByUser.username == username)
+                .first()
+            )
+
+    def user_list(self) -> list:
+        with self.Session() as session:
+            return (
+                session.query(TableByUser)
+                .order_by(TableByUser.id.asc())
+                .all()
+            )
+
+    def user_update(self, user_id: int, **fields):
+        """
+        更新用户字段。可更新：username/role/level/is_active/token_quota/
+        max_login_ips/start_dt/expiry_dt/password（明文，自动哈希）。
+        存在字段外的 key 时抛 ValueError，防止误写。
+        """
+        from werkzeug.security import generate_password_hash
+
+        allowed = {
+            "username", "role", "level", "is_active", "token_quota",
+            "max_login_ips", "start_dt", "expiry_dt", "password",
+        }
+        unknown = set(fields) - allowed
+        if unknown:
+            raise ValueError(f"不允许更新的字段：{unknown}")
+        if "username" in fields:
+            fields["username"] = (fields["username"] or "").strip()
+        if "password" in fields:
+            fields["pwd_hash"] = generate_password_hash(fields.pop("password"))
+        with self.Session() as session:
+            user = (
+                session.query(TableByUser)
+                .filter(TableByUser.id == user_id)
+                .first()
+            )
+            if user is None:
+                return False
+            for k, v in fields.items():
+                setattr(user, k, v)
+            session.commit()
+            return True
+
+    # 删除用户时必须级联清理的 per-user 数据表（多用户数据隔离铁律：
+    # SQLite 会复用被删的最大自增 id，残留数据会被同 id 新用户继承 → 隔离击穿）
+    _USER_PURGE_TABLES = (
+        TableByZxGroup,
+        TableByZixuan,
+        TableByAlertTask,
+        TableByAlertRecord,
+        TableByTVMarks,
+        TableByTVMarksPrice,
+        TableByOrder,
+        TableByTVCharts,
+        TableByTVDrawingItems,
+        TableByTVDrawingTemplates,
+        TableByTVChartTemplates,
+        TableByAIAnalyse,
+        TableByAIPrediction,
+        TableByAIMemoAnalyse,
+        TableByTokenUsage,
+        TableByLoginSession,
+    )
+
+    def user_del(self, user_id: int) -> bool:
+        """删除用户（admin 不允许删除，由调用方保证）；
+        级联清理该用户全部 per-user 数据行（自选/监控/TV/AI/流水），
+        防止 SQLite 复用 id 后新用户继承前任数据。"""
+        with self.Session() as session:
+            user = (
+                session.query(TableByUser)
+                .filter(TableByUser.id == user_id)
+                .first()
+            )
+            if user is None or user.role == "admin":
+                return False
+            # 注意：必须用 session 自身连接探测，inspect(engine) 会另开/复用底层
+            # 连接（SQLite SingletonThreadPool 同一连接），探测即回滚当前事务
+            inspector = inspect(session.connection())
+            for table in self._USER_PURGE_TABLES:
+                # 部分环境/测试仅建子集表：不存在的表跳过
+                if not inspector.has_table(table.__tablename__):
+                    continue
+                session.query(table).filter(table.user_id == user_id).delete(
+                    synchronize_session=False
+                )
+            session.delete(user)
+            session.commit()
+            return True
+
+    # ===================== 登录会话登记 =====================
+
+    def session_add(self, session_id: str, user_id: int, username: str, ip: str = ""):
+        """登记一条服务端登录会话（session 安全加强：超时/单点/踢下线判定依据）。"""
+        now = datetime.datetime.now()
+        with self.Session() as session:
+            session.add(
+                TableByLoginSession(
+                    session_id=session_id,
+                    user_id=user_id,
+                    username=username,
+                    ip=ip,
+                    created_dt=now,
+                    last_active_dt=now,
+                )
+            )
+            session.commit()
+        return True
+
+    def session_get(self, session_id: str):
+        with self.Session() as session:
+            return (
+                session.query(TableByLoginSession)
+                .filter(TableByLoginSession.session_id == session_id)
+                .first()
+            )
+
+    def session_touch(self, session_id: str):
+        """滑动窗口：刷新会话最后活跃时间。"""
+        with self.Session() as session:
+            n = (
+                session.query(TableByLoginSession)
+                .filter(TableByLoginSession.session_id == session_id)
+                .update({"last_active_dt": datetime.datetime.now()})
+            )
+            session.commit()
+        return n > 0
+
+    def session_del(self, session_id: str) -> bool:
+        with self.Session() as session:
+            n = (
+                session.query(TableByLoginSession)
+                .filter(TableByLoginSession.session_id == session_id)
+                .delete()
+            )
+            session.commit()
+        return n > 0
+
+    def session_del_by_user(self, user_id: int, exclude: str = "") -> int:
+        """删除某用户全部会话（踢下线/单点登录/删用户级联）。
+        exclude 指定的 session_id 保留（单点登录保留最新会话）。"""
+        with self.Session() as session:
+            q = session.query(TableByLoginSession).filter(
+                TableByLoginSession.user_id == user_id
+            )
+            if exclude:
+                q = q.filter(TableByLoginSession.session_id != exclude)
+            n = q.delete(synchronize_session=False)
+            session.commit()
+        return n
+
+    def session_list_by_user(self, user_id: int) -> list:
+        with self.Session() as session:
+            return (
+                session.query(TableByLoginSession)
+                .filter(TableByLoginSession.user_id == user_id)
+                .order_by(TableByLoginSession.last_active_dt.desc())
+                .all()
+            )
+
+    def session_list_all(self) -> list:
+        """全量登录会话（在线用户视图，按最后活跃倒序）。"""
+        with self.Session() as session:
+            return (
+                session.query(TableByLoginSession)
+                .order_by(TableByLoginSession.last_active_dt.desc())
+                .all()
+            )
+
+    def session_del_all(self) -> int:
+        """清空全部会话（服务器重启登出）。"""
+        with self.Session() as session:
+            n = session.query(TableByLoginSession).delete(synchronize_session=False)
+            session.commit()
+        return n
+
+    # ===================== 用户操作日志 =====================
+
+    def user_log_add(
+        self, user_id: int, username: str, action: str, detail: str = "", ip: str = ""
+    ):
+        with self.Session() as session:
+            session.add(
+                TableByUserLog(
+                    user_id=user_id,
+                    username=username,
+                    action=action,
+                    detail=detail or "",
+                    ip=ip or "",
+                    dt=datetime.datetime.now(),
+                )
+            )
+            session.commit()
+        return True
+
+    def user_log_query(
+        self,
+        user_id: int = None,
+        action: str = None,
+        keyword: str = None,
+        start_dt=None,
+        end_dt=None,
+        page: int = 1,
+        limit: int = 20,
+    ):
+        """
+        分页查询用户日志。keyword 对 detail / username 做 LIKE 模糊匹配。
+        :return: (list[dict], total)
+        """
+        with self.Session() as session:
+            q = session.query(TableByUserLog)
+            if user_id is not None:
+                q = q.filter(TableByUserLog.user_id == user_id)
+            if action:
+                q = q.filter(TableByUserLog.action == action)
+            if start_dt is not None:
+                q = q.filter(TableByUserLog.dt >= start_dt)
+            if end_dt is not None:
+                q = q.filter(TableByUserLog.dt <= end_dt)
+            if keyword:
+                kw = f"%{keyword}%"
+                q = q.filter(
+                    or_(
+                        TableByUserLog.detail.like(kw),
+                        TableByUserLog.username.like(kw),
+                    )
+                )
+            total = q.count()
+            rows = (
+                q.order_by(TableByUserLog.dt.desc(), TableByUserLog.id.desc())
+                .offset((page - 1) * limit)
+                .limit(limit)
+                .all()
+            )
+            data = [
+                {
+                    "id": _r.id,
+                    "user_id": _r.user_id,
+                    "username": _r.username,
+                    "action": _r.action,
+                    "detail": _r.detail,
+                    "ip": _r.ip,
+                    "dt": _r.dt.strftime("%Y-%m-%d %H:%M:%S") if _r.dt else "",
+                }
+                for _r in rows
+            ]
+        return data, total
+
+    def user_login_ips(self, user_id: int, days: int = 30) -> list:
+        """近 days 天内成功登录（action='login'）的不同 IP 列表。"""
+        since = datetime.datetime.now() - datetime.timedelta(days=days)
+        with self.Session() as session:
+            rows = (
+                session.query(TableByUserLog.ip)
+                .filter(
+                    TableByUserLog.user_id == user_id,
+                    TableByUserLog.action == "login",
+                    TableByUserLog.dt >= since,
+                    TableByUserLog.ip != "",
+                )
+                .distinct()
+                .all()
+            )
+        return sorted({_r[0] for _r in rows})
+
+    # ===================== token 用量流水 =====================
+
+    def token_usage_add(
+        self,
+        user_id: int,
+        biz_type: str,
+        model: str,
+        prompt_tokens: int = 0,
+        completion_tokens: int = 0,
+        total_tokens: int = 0,
+    ):
+        with self.Session() as session:
+            session.add(
+                TableByTokenUsage(
+                    user_id=user_id,
+                    biz_type=biz_type,
+                    model=model,
+                    prompt_tokens=prompt_tokens or 0,
+                    completion_tokens=completion_tokens or 0,
+                    total_tokens=total_tokens or 0,
+                    dt=datetime.datetime.now(),
+                )
+            )
+            session.commit()
+        return True
+
+    def token_usage_daily_count(self, user_id: int, day=None) -> int:
+        """某自然日的 AI 调用次数（流水行数；day 缺省为今天）。vip 按此限次。"""
+        day = day or datetime.date.today()
+        start = datetime.datetime(day.year, day.month, day.day)
+        end = start + datetime.timedelta(days=1)
+        with self.Session() as session:
+            return (
+                session.query(TableByTokenUsage)
+                .filter(
+                    TableByTokenUsage.user_id == user_id,
+                    TableByTokenUsage.dt >= start,
+                    TableByTokenUsage.dt < end,
+                )
+                .count()
+            )
+
+    def token_usage_month_tokens(self, user_id: int, year: int = None, month: int = None) -> int:
+        """某自然月的 token 合计（缺省当月）。plus_vip 按此限额度。"""
+        now = datetime.datetime.now()
+        year = year or now.year
+        month = month or now.month
+        start = datetime.datetime(year, month, 1)
+        end = (
+            datetime.datetime(year + 1, 1, 1)
+            if month == 12
+            else datetime.datetime(year, month + 1, 1)
+        )
+        with self.Session() as session:
+            value = (
+                session.query(func.sum(TableByTokenUsage.total_tokens))
+                .filter(
+                    TableByTokenUsage.user_id == user_id,
+                    TableByTokenUsage.dt >= start,
+                    TableByTokenUsage.dt < end,
+                )
+                .scalar()
+            )
+        return int(value or 0)
+
+    def token_usage_month_count(self, user_id: int, year: int = None, month: int = None) -> int:
+        """某用户某自然月的 AI 调用次数（缺省当月）。"""
+        now = datetime.datetime.now()
+        year = year or now.year
+        month = month or now.month
+        start = datetime.datetime(year, month, 1)
+        end = (
+            datetime.datetime(year + 1, 1, 1)
+            if month == 12
+            else datetime.datetime(year, month + 1, 1)
+        )
+        with self.Session() as session:
+            return (
+                session.query(TableByTokenUsage)
+                .filter(
+                    TableByTokenUsage.user_id == user_id,
+                    TableByTokenUsage.dt >= start,
+                    TableByTokenUsage.dt < end,
+                )
+                .count()
+            )
+
+    def token_usage_daily_count_all(self, day=None) -> int:
+        """全系统某自然日的 AI 调用次数（流水行数；day 缺省为今天）。"""
+        day = day or datetime.date.today()
+        start = datetime.datetime(day.year, day.month, day.day)
+        end = start + datetime.timedelta(days=1)
+        with self.Session() as session:
+            return (
+                session.query(TableByTokenUsage)
+                .filter(
+                    TableByTokenUsage.dt >= start,
+                    TableByTokenUsage.dt < end,
+                )
+                .count()
+            )
+
+    def token_usage_month_all(self, year: int = None, month: int = None) -> dict:
+        """全系统某自然月的 AI 用量聚合（缺省当月）。
+        :return: {"count": 调用次数, "tokens": token 合计}
+        """
+        now = datetime.datetime.now()
+        year = year or now.year
+        month = month or now.month
+        start = datetime.datetime(year, month, 1)
+        end = (
+            datetime.datetime(year + 1, 1, 1)
+            if month == 12
+            else datetime.datetime(year, month + 1, 1)
+        )
+        with self.Session() as session:
+            q = session.query(TableByTokenUsage).filter(
+                TableByTokenUsage.dt >= start,
+                TableByTokenUsage.dt < end,
+            )
+            count = q.count()
+            tokens = q.with_entities(
+                func.sum(TableByTokenUsage.total_tokens)
+            ).scalar()
+        return {"count": int(count), "tokens": int(tokens or 0)}
+
+    def user_log_count_since(self, since_dt, action: str = None) -> int:
+        """since_dt 之后的用户日志条数（action 可选过滤）。"""
+        with self.Session() as session:
+            q = session.query(TableByUserLog).filter(TableByUserLog.dt >= since_dt)
+            if action:
+                q = q.filter(TableByUserLog.action == action)
+            return q.count()
+
+    def token_usage_list(self, user_id: int, page: int = 1, limit: int = 20):
+        """用户的 token 用量明细分页（我的账户页展示）。"""
+        with self.Session() as session:
+            q = session.query(TableByTokenUsage).filter(
+                TableByTokenUsage.user_id == user_id
+            )
+            total = q.count()
+            rows = (
+                q.order_by(TableByTokenUsage.dt.desc(), TableByTokenUsage.id.desc())
+                .offset((page - 1) * limit)
+                .limit(limit)
+                .all()
+            )
+            data = [
+                {
+                    "id": _r.id,
+                    "biz_type": _r.biz_type,
+                    "model": _r.model,
+                    "prompt_tokens": _r.prompt_tokens,
+                    "completion_tokens": _r.completion_tokens,
+                    "total_tokens": _r.total_tokens,
+                    "dt": _r.dt.strftime("%Y-%m-%d %H:%M:%S") if _r.dt else "",
+                }
+                for _r in rows
+            ]
+        return data, total
+
 
 
 db: DB = DB()

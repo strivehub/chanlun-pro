@@ -24,11 +24,17 @@ from apscheduler.events import (
 )
 from apscheduler.executors.tornado import TornadoExecutor
 from apscheduler.schedulers.tornado import TornadoScheduler
-from flask import Flask, g, redirect, render_template, request, send_file
-from flask_login import LoginManager, UserMixin, login_required, login_user
+from flask import Flask, g, redirect, render_template, request, send_file, session
+from flask_login import (
+    LoginManager,
+    UserMixin,
+    current_user,
+    login_required,
+    login_user,
+)
 from tzlocal import get_localzone
 
-from chanlun import config, fun, kline_cache
+from chanlun import config, fun, kline_cache, session_mgr
 from chanlun.base import Market
 from chanlun.calc_cache import get_calc_store
 from chanlun.cl_utils import (
@@ -50,7 +56,10 @@ from chanlun.tools import jieqi as jieqi_tool
 from chanlun.tools import trend_sync
 from chanlun.zixuan import ZiXuan
 
+from .admin import admin_bp
 from .alert_tasks import AlertTasks
+from .auth_utils import admin_required, reauth_required
+from .me import me_bp
 from .ai_tasks import ai_task_manager
 from .backtest_routes import register_backtest_routes
 from .calc_tasks import CalcTasks
@@ -334,45 +343,190 @@ def create_app(test_config=None):
 
     # 添加登录验证
     app.secret_key = load_secret_key()
+    # 会话 Cookie 安全属性（SameSite 防 CSRF；公网 HTTPS 部署可设 SESSION_COOKIE_SECURE）
+    app.config.update(
+        SESSION_COOKIE_SAMESITE=getattr(config, "SESSION_COOKIE_SAMESITE", "Lax"),
+        SESSION_COOKIE_SECURE=bool(getattr(config, "SESSION_COOKIE_SECURE", False)),
+        REMEMBER_COOKIE_SAMESITE="Lax",
+        REMEMBER_COOKIE_SECURE=bool(getattr(config, "SESSION_COOKIE_SECURE", False)),
+    )
+    # 服务器重启登出：启动时清空全部服务端会话登记
+    try:
+        db.session_del_all()
+    except Exception:  # noqa: BLE001
+        pass
     login_manager = LoginManager()  # 实例化登录管理对象
     login_manager.init_app(app)  # 初始化应用
     login_manager.login_view = "login_opt"  # 设置用户登录视图函数 endpoint
 
     class LoginUser(UserMixin):
-        USER_ID = "cl_pro"
+        """包装 cl_users 真实用户行，供 flask_login 使用。"""
 
-        def __init__(self) -> None:
+        def __init__(self, user_row) -> None:
             super().__init__()
-            self.id = self.USER_ID
+            self.id = str(user_row.id)
+            self.user_id = user_row.id
+            self.username = user_row.username
+            self.role = user_row.role
+            self.level = user_row.level
+            self.is_active_user = bool(user_row.is_active)
+
+        @property
+        def is_admin(self) -> bool:
+            return self.role == "admin"
 
     @login_manager.user_loader
     def load_user(user_id):
-        # 只接受应用内唯一的用户 id，避免任意 user_id 的会话被当作已登录用户
-        if user_id != LoginUser.USER_ID:
+        try:
+            uid = int(user_id)
+        except (TypeError, ValueError):
             return None
-        return LoginUser()
+        user = db.user_get(uid)
+        if user is None or not user.is_active:
+            return None
+        return LoginUser(user)
+
+    def _client_ip() -> str:
+        """取真实客户端 IP（反向代理场景优先 X-Forwarded-For 首个）。"""
+        fwd = request.headers.get("X-Forwarded-For", "")
+        if fwd:
+            return fwd.split(",")[0].strip()
+        return request.remote_addr or ""
 
     @app.route("/login", methods=["GET", "POST"])
     def login_opt():
-        # 未设置登录密码，默认直接进行登录
-        if config.LOGIN_PWD == "":
-            login_user(
-                LoginUser(), remember=True, duration=datetime.timedelta(days=365)
-            )
-            return redirect("/")
+        from chanlun import session_mgr, user_auth
 
         emsg = ""
         if request.method == "POST":
-            password = request.form.get("password")
-            if password == config.LOGIN_PWD:
+            username = request.form.get("username", "")
+            password = request.form.get("password", "")
+            remember = request.form.get("remember") == "on"
+            res = user_auth.authenticate(db, username, password, ip=_client_ip())
+            if res["ok"]:
+                user = res["user"]
+                # 服务端会话登记（超时/单点/踢下线判定依据）
+                sid = session_mgr.new_session_id()
+                db.session_add(sid, user.id, user.username, ip=_client_ip())
+                # 单点登录：新登录踢掉该用户旧会话（管理员豁免）
+                if not session_mgr.is_admin(user.role):
+                    db.session_del_by_user(user.id, exclude=sid)
+                session["login_sid"] = sid
                 login_user(
-                    LoginUser(), remember=True, duration=datetime.timedelta(days=365)
+                    LoginUser(user),
+                    remember=remember,
+                    duration=(
+                        datetime.timedelta(days=session_mgr.remember_days())
+                        if remember
+                        else None
+                    ),
                 )
                 return redirect("/")
-            else:
-                emsg = "密码错误"
+            emsg = res["msg"]
 
         return render_template("login.html", emsg=emsg)
+
+    @app.before_request
+    def _check_login_session():
+        """每次请求校验服务端会话：不存在/闲置超时/绝对超时则强制登出。"""
+        from flask_login import logout_user
+
+        if not current_user.is_authenticated:
+            return None
+        sid = session.get("login_sid", "")
+        row = db.session_get(sid) if sid else None
+        res = session_mgr.check_session(row, current_user.role, session_id=sid)
+        if not res["ok"]:
+            try:
+                if row is not None:
+                    db.session_del(sid)
+                db.user_log_add(
+                    current_user.user_id,
+                    current_user.username,
+                    "logout",
+                    f"会话失效自动登出（{res['reason']}）",
+                    ip=_client_ip(),
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            logout_user()
+            session.clear()
+            if request.method == "GET":
+                return redirect("/login")
+            # AJAX 请求返回 401，由前端跳转登录页
+            return {"ok": False, "msg": res["msg"], "action": "session_expired"}, 401
+        # 滑动窗口：闲置超时内刷新最后活跃时间（60s 内已刷新过则跳过，减少写库）
+        if row is not None and row.last_active_dt is not None:
+            if (datetime.datetime.now() - row.last_active_dt).total_seconds() > 60:
+                db.session_touch(sid)
+        return None
+
+    # CSRF 防护：不安全方法校验 Origin/Referer 同源（OWASP 推荐做法，
+    # 与 SameSite=Lax Cookie 构成双层防护；非浏览器客户端无 Origin/Referer 放行）
+    _UNSAFE_METHODS = {"POST", "PUT", "DELETE", "PATCH"}
+
+    def _same_origin(url: str) -> bool:
+        from urllib.parse import urlsplit
+
+        try:
+            netloc = urlsplit(url).netloc.lower()
+        except ValueError:
+            return False
+        if not netloc:
+            return False
+        host = (request.host or "").lower()
+        # 默认端口归一化（http 80 / https 443 可省略）
+        def _norm(nl):
+            if nl.endswith(":80"):
+                return nl[:-3]
+            if nl.endswith(":443"):
+                return nl[:-4]
+            return nl
+        return _norm(netloc) == _norm(host)
+
+    @app.before_request
+    def _check_csrf_origin():
+        if request.method not in _UNSAFE_METHODS:
+            return None
+        origin = request.headers.get("Origin")
+        if origin:
+            if _same_origin(origin):
+                return None
+            return {
+                "status": "error",
+                "message": "跨站请求已拦截（CSRF 防护）",
+            }, 403
+        referer = request.headers.get("Referer")
+        if referer and not _same_origin(referer):
+            return {
+                "status": "error",
+                "message": "跨站请求已拦截（CSRF 防护）",
+            }, 403
+        return None
+
+    @app.route("/logout")
+    @login_required
+    def logout():
+        from flask_login import current_user, logout_user
+
+        sid = session.get("login_sid", "")
+        if sid:
+            try:
+                db.session_del(sid)
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            db.user_log_add(
+                current_user.user_id,
+                current_user.username,
+                "logout",
+                "退出登录",
+                ip=_client_ip(),
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        logout_user()
+        return redirect("/login")
 
     @app.route("/")
     @login_required
@@ -385,6 +539,10 @@ def create_app(test_config=None):
             "index.html",
             market_default_codes=market_default_codes,
             market_frequencys=market_frequencys,
+            current_uid=current_user.user_id,
+            current_username=current_user.username,
+            current_level=current_user.level or "",
+            current_is_admin=current_user.is_admin,
         )
 
     @app.route("/tv/config")
@@ -869,6 +1027,7 @@ def create_app(test_config=None):
 
     @app.route("/tv/del_marks", methods=["POST"])
     @login_required
+    @admin_required  # R5：全局共享 marks 的删除收敛到管理员
     def tv_del_marks():
         symbol = request.form["symbol"]
         market = symbol.split(":")[0]
@@ -899,6 +1058,7 @@ def create_app(test_config=None):
     # 设置配置项
     @app.route("/set_cl_config", methods=["POST"])
     @login_required
+    @admin_required
     def set_cl_config():
         market = request.form["market"]
         code = request.form["code"]
@@ -991,6 +1151,7 @@ def create_app(test_config=None):
     # 重置配置项（删除当前标的的独立配置）
     @app.route("/reset_cl_config", methods=["POST"])
     @login_required
+    @admin_required
     def reset_cl_config():
         market = request.form["market"]
         res = del_cl_chart_config(market, "common")
@@ -1075,7 +1236,7 @@ def create_app(test_config=None):
     @app.route("/get_zixuan_groups/<market>")
     @login_required
     def get_zixuan_groups(market):
-        zx = ZiXuan(market)
+        zx = ZiXuan(market, user_id=current_user.user_id)
         groups = zx.get_zx_groups()
         return groups
 
@@ -1083,7 +1244,7 @@ def create_app(test_config=None):
     @app.route("/get_zixuan_stocks/<market>/<group_name>")
     @login_required
     def get_zixuan_stocks(market, group_name):
-        zx = ZiXuan(market)
+        zx = ZiXuan(market, user_id=current_user.user_id)
         stock_list = zx.zx_stocks(group_name)
         # 附加所属板块信息（本地板块数据查询，零网络请求；不支持的市场返回空）
         try:
@@ -1106,14 +1267,14 @@ def create_app(test_config=None):
     @login_required
     def get_stock_zixuan(market, code: str):
         code = code.replace("__", "/")  # 数字货币特殊处理
-        zx = ZiXuan(market)
+        zx = ZiXuan(market, user_id=current_user.user_id)
         zx_groups = zx.query_code_zx_names(code)
         return zx_groups
 
     @app.route("/zixuan_group/<market>", methods=["GET"])
     @login_required
     def zixuan_group_view(market):
-        zx = ZiXuan(market)
+        zx = ZiXuan(market, user_id=current_user.user_id)
         zx_groups = zx.get_zx_groups()
         return render_template("zixuan.html", market=market, zx_groups=zx_groups)
 
@@ -1125,7 +1286,7 @@ def create_app(test_config=None):
         """
         opt = request.form["opt"]
         zx_group = request.form["zx_group"]
-        zx = ZiXuan(market)
+        zx = ZiXuan(market, user_id=current_user.user_id)
         if opt == "DEL":
             return {"ok": zx.del_zx_group(zx_group)}
         elif opt == "CLEAR":
@@ -1157,7 +1318,7 @@ def create_app(test_config=None):
         """
         market = request.args.get("market")
         zx_group = request.args.get("zx_group")
-        zx = ZiXuan(market)
+        zx = ZiXuan(market, user_id=current_user.user_id)
         stock_list = zx.zx_stocks(zx_group)
         output = ""
         for s in stock_list:
@@ -1185,7 +1346,7 @@ def create_app(test_config=None):
         file = request.files["file"]
         import_file = get_data_path() / "zx_import.txt"
         file.save(import_file)
-        zx = ZiXuan(market)
+        zx = ZiXuan(market, user_id=current_user.user_id)
         ex = get_exchange(Market(market))
         import_nums = 0
         skip_nums = 0
@@ -1246,7 +1407,7 @@ def create_app(test_config=None):
         opt = request.form["opt"]
         group_name = request.form["group_name"]
         code = request.form["code"]
-        zx = ZiXuan(market)
+        zx = ZiXuan(market, user_id=current_user.user_id)
         if opt == "DEL":
             res = zx.del_stock(group_name, code)
         elif opt == "ADD":
@@ -1272,7 +1433,7 @@ def create_app(test_config=None):
     @app.route("/alert_list/<market>")
     @login_required
     def alert_list(market):
-        al = _alert_tasks.task_list(market)
+        al = _alert_tasks.task_list(market, user_id=current_user.user_id)
         al = [
             {
                 "id": _l.id,
@@ -1327,7 +1488,8 @@ def create_app(test_config=None):
             "is_run": 1,
         }
         if id != "0":
-            _alert_config = _alert_tasks.alert_get(id)
+            # R1 修复：编辑页按当前用户过滤，防止跨用户读取他人警报配置（IDOR）
+            _alert_config = _alert_tasks.alert_get(id, user_id=current_user.user_id)
             if _alert_config is not None:
                 check_idx_ma_info = (
                     json.loads(_alert_config.check_idx_ma_info)
@@ -1380,7 +1542,7 @@ def create_app(test_config=None):
                 }
 
         # 获取自选组
-        zx = ZiXuan(market)
+        zx = ZiXuan(market, user_id=current_user.user_id)
         zixuan_groups = zx.zixuan_list
 
         # 交易所支持周期
@@ -1463,20 +1625,23 @@ def create_app(test_config=None):
             "is_send_msg": int(request.form["is_send_msg"]),
             "is_run": int(request.form["is_run"]),
         }
+        alert_config["user_id"] = current_user.user_id
         _alert_tasks.alert_save(alert_config)
         return {"ok": True}
 
     @app.route("/alert_del/<id>")
     @login_required
     def alert_del(id):
-        res = _alert_tasks.alert_del(id)
+        res = _alert_tasks.alert_del(id, user_id=current_user.user_id)
         return {"ok": res}
 
     @app.route("/alert_records/<market>")
     @login_required
     def alert_records(market):
         task_name = request.args.get("task_name")
-        records = db.alert_record_query(market, task_name)
+        records = db.alert_record_query(
+            market, task_name, user_id=current_user.user_id
+        )
         rls = [
             {
                 "code": _r.stock_code,
@@ -1513,7 +1678,7 @@ def create_app(test_config=None):
     @login_required
     def xuangu_task_list(market):
         # 获取自选组
-        zx = ZiXuan(market)
+        zx = ZiXuan(market, user_id=current_user.user_id)
         zixuan_groups = zx.zixuan_list
 
         # 交易所支持周期
@@ -1576,6 +1741,7 @@ def create_app(test_config=None):
             src_zx_group,
             target_zx_group,
             ext_filters,
+            user_id=current_user.user_id,
         )
 
         return {
@@ -1584,7 +1750,7 @@ def create_app(test_config=None):
         }
 
     @app.route("/setting", methods=["GET"])
-    @login_required
+    @admin_required
     def setting():
         # 查询配置
         proxy = db.cache_get("req_proxy")
@@ -1608,7 +1774,8 @@ def create_app(test_config=None):
         return render_template("setting.html", **set_config)
 
     @app.route("/setting/save", methods=["POST"])
-    @login_required
+    @admin_required
+    @reauth_required
     def setting_save():
         proxy = {
             "host": request.form["proxy_host"],
@@ -1644,14 +1811,18 @@ def create_app(test_config=None):
 
         # AI 调用任务化：不在 WSGI 线程内同步等大模型，返回 task_id 由前端轮询
         task_id = ai_task_manager.submit(
-            AIAnalyse(market).analyse, code, frequency
+            AIAnalyse(market, user_id=current_user.user_id).analyse,
+            code,
+            frequency,
+            user_id=current_user.user_id,
         )
         return {"state": "running", "task_id": task_id}
 
     @app.route("/ai/task/<task_id>", methods=["GET"])
     @login_required
     def ai_task(task_id: str):
-        return ai_task_manager.get(task_id)
+        # R9 修复：任务结果按归属用户校验，跨用户凭 task_id 访问按不存在处理
+        return ai_task_manager.get(task_id, user_id=current_user.user_id)
 
     @app.route("/ai/analyse_records/<market>", methods=["GET"])
     @login_required
@@ -1661,9 +1832,9 @@ def create_app(test_config=None):
         limit = request.args.get("limit", 10, type=int)
 
         # 调用分页查询
-        ai_analyse_records, total = AIAnalyse(market=market).analyse_records(
-            page=page, limit=limit
-        )
+        ai_analyse_records, total = AIAnalyse(
+            market=market, user_id=current_user.user_id
+        ).analyse_records(page=page, limit=limit)
         return {
             "code": 0,
             "msg": "",
@@ -1680,7 +1851,10 @@ def create_app(test_config=None):
 
         # AI 调用任务化：不在 WSGI 线程内同步等大模型，返回 task_id 由前端轮询
         task_id = ai_task_manager.submit(
-            AITrendPredict(market).predict, code, frequency
+            AITrendPredict(market, user_id=current_user.user_id).predict,
+            code,
+            frequency,
+            user_id=current_user.user_id,
         )
         return {"state": "running", "task_id": task_id}
 
@@ -1692,15 +1866,19 @@ def create_app(test_config=None):
         page = request.args.get("page", 1, type=int)
         limit = request.args.get("limit", 20, type=int)
 
-        records, total = AITrendPredict(market).prediction_records(
-            code=code, frequency=frequency, page=page, limit=limit
-        )
+        records, total = AITrendPredict(
+            market, user_id=current_user.user_id
+        ).prediction_records(code=code, frequency=frequency, page=page, limit=limit)
         return {"code": 0, "msg": "", "count": total, "data": records}
 
     @app.route("/ai/predict_del/<market>/<int:record_id>", methods=["POST"])
     @login_required
     def ai_predict_del(market: str, record_id: int):
-        return {"ok": AITrendPredict(market).delete_prediction(record_id)}
+        return {
+            "ok": AITrendPredict(
+                market, user_id=current_user.user_id
+            ).delete_prediction(record_id)
+        }
 
     @app.route("/ai/memo_analyse", methods=["POST"])
     @login_required
@@ -1716,7 +1894,12 @@ def create_app(test_config=None):
 
         # AI 调用任务化：不在 WSGI 线程内同步等大模型，返回 task_id 由前端轮询
         task_id = ai_task_manager.submit(
-            AIMemoAnalyse(market).memo_analyse, code, memo, frequencies, group_name
+            AIMemoAnalyse(market, user_id=current_user.user_id).memo_analyse,
+            code,
+            memo,
+            frequencies,
+            group_name,
+            user_id=current_user.user_id,
         )
         return {"state": "running", "task_id": task_id}
 
@@ -1729,7 +1912,9 @@ def create_app(test_config=None):
         limit = request.args.get("limit", 20, type=int)
         return {
             "ok": True,
-            "data": AIMemoAnalyse(market).memo_history(code, group_name, limit=limit),
+            "data": AIMemoAnalyse(
+                market, user_id=current_user.user_id
+            ).memo_history(code, group_name, limit=limit),
         }
 
     @app.route("/a/bkgn_list", methods=["GET"])
@@ -1801,6 +1986,7 @@ def create_app(test_config=None):
 
     @app.route("/clcalc/watchlist_add", methods=["POST"])
     @login_required
+    @admin_required  # R4：缓存管理收敛到管理员
     def clcalc_watchlist_add():
         _store = get_calc_store()
         if _store is None:
@@ -1816,6 +2002,7 @@ def create_app(test_config=None):
 
     @app.route("/clcalc/watchlist_del", methods=["POST"])
     @login_required
+    @admin_required  # R4：缓存管理收敛到管理员
     def clcalc_watchlist_del():
         _store = get_calc_store()
         if _store is None:
@@ -1837,5 +2024,7 @@ def create_app(test_config=None):
 
     # 注册 TradingView 独立存储（布局与绘图分离）接口
     app.register_blueprint(tv_storage_bp)
+    app.register_blueprint(admin_bp)
+    app.register_blueprint(me_bp)
 
     return app

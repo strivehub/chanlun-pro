@@ -1,48 +1,835 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 
 <head>
     <meta charset="utf-8">
-    <title>登入</title>
+    <title>登入 - 缠论解盘</title>
     <meta name="renderer" content="webkit">
     <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/layui.css') }}" />
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}" />
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}" />
-    <script type="text/javascript" src="{{ url_for('static', filename='layui.js') }}"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+            font-family: Inter, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .container {
+            min-height: 100vh;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+        }
+
+        @media (max-width: 1024px) {
+            .container {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* ============ 左侧：角色展示区 ============ */
+        .leftPanel {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 48px;
+            overflow: hidden;
+            background: linear-gradient(160deg, #f4f2ff 0%, #eef2ff 55%, #ecfeff 100%);
+        }
+
+        @media (max-width: 1024px) {
+            .leftPanel {
+                display: none;
+            }
+        }
+
+        .leftTop {
+            position: relative;
+            z-index: 20;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 20px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            color: #1e293b;
+        }
+
+        .brandMark {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            background: rgba(108, 63, 245, 0.12);
+            border: 1px solid rgba(108, 63, 245, 0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .brandName {
+            color: #1e293b;
+            font-size: 20px;
+            font-weight: 700;
+            letter-spacing: 2px;
+        }
+
+        .charactersArea {
+            position: relative;
+            z-index: 20;
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            height: 440px;
+        }
+
+        .decorBlur1 {
+            position: absolute;
+            top: 15%;
+            right: 10%;
+            width: 300px;
+            height: 300px;
+            background: rgba(108, 63, 245, 0.18);
+            border-radius: 50%;
+            filter: blur(80px);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .decorBlur2 {
+            position: absolute;
+            bottom: 10%;
+            left: 5%;
+            width: 400px;
+            height: 400px;
+            background: rgba(20, 184, 166, 0.16);
+            border-radius: 50%;
+            filter: blur(100px);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .decorGrid {
+            position: absolute;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(30, 41, 59, 0.04) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(30, 41, 59, 0.04) 1px, transparent 1px);
+            background-size: 40px 40px;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        /* ---- 四个小人（Peek-Free-Login 风格） ---- */
+        .charStage {
+            position: relative;
+            width: 460px;
+            height: 400px;
+        }
+
+        .charBody {
+            position: absolute;
+            bottom: 0;
+            transform-origin: bottom center;
+            will-change: transform, height;
+        }
+
+        .charFace {
+            position: absolute;
+            display: flex;
+            will-change: left, top, transform;
+        }
+
+        .eyeball {
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            background: #ffffff;
+            will-change: height;
+        }
+
+        .eyeball-pupil,
+        .pupil {
+            border-radius: 50%;
+            background: #2d2d2d;
+            will-change: transform;
+        }
+
+        .char-mouth {
+            position: absolute;
+            width: 80px;
+            height: 4px;
+            background: #2d2d2d;
+            border-radius: 9999px;
+            will-change: transform;
+        }
+
+        /* ============ 右侧：登录表单 ============ */
+        .rightPanel {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 48px;
+            background:
+                radial-gradient(circle at 20% 0%, rgba(241, 245, 255, 0.9), transparent 35%),
+                radial-gradient(circle at 90% 80%, rgba(221, 255, 246, 0.9), transparent 40%),
+                linear-gradient(160deg, #f8fafc 0%, #eef2ff 52%, #ecfeff 100%);
+        }
+
+        .formWrapper {
+            width: 100%;
+            max-width: 430px;
+            border-radius: 24px;
+            background: rgba(255, 255, 255, 0.86);
+            border: 1px solid rgba(148, 163, 184, 0.24);
+            box-shadow: 0 24px 50px rgba(30, 41, 59, 0.12);
+            backdrop-filter: blur(14px);
+            padding: 36px 32px 30px;
+        }
+
+        .panelTag {
+            margin: 0 0 16px;
+            text-align: center;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.14em;
+            color: #0f766e;
+        }
+
+        .mobileLogo {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            font-size: 18px;
+            font-weight: 700;
+            color: #0f172a;
+            margin-bottom: 24px;
+        }
+
+        @media (max-width: 1024px) {
+            .mobileLogo {
+                display: flex;
+            }
+        }
+
+        .mobileLogoIcon {
+            width: 32px;
+            height: 32px;
+            border-radius: 8px;
+            background: linear-gradient(135deg, #dbeafe 0%, #ccfbf1 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .formHeader {
+            text-align: center;
+            margin-bottom: 28px;
+        }
+
+        .formTitle {
+            font-size: 28px;
+            font-weight: 700;
+            letter-spacing: -0.03em;
+            color: #0b1220;
+            margin: 0 0 8px 0;
+            line-height: 1.3;
+        }
+
+        .formSubtitle {
+            font-size: 14px;
+            color: #64748b;
+            margin: 0;
+            line-height: 1.6;
+        }
+
+        .fieldLabel {
+            font-size: 13px;
+            font-weight: 600;
+            color: #334155;
+            margin-bottom: 6px;
+            letter-spacing: 0.3px;
+        }
+
+        .fieldGroup {
+            margin-bottom: 20px;
+        }
+
+        .inputWrap {
+            display: flex;
+            align-items: center;
+            height: 50px;
+            background: rgba(248, 250, 252, 0.95);
+            border: 1px solid #d8dee8;
+            border-radius: 14px;
+            padding: 0 14px;
+            transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+        }
+
+        .inputWrap:hover {
+            border-color: #14b8a6;
+            background: #ffffff;
+        }
+
+        .inputWrap:focus-within {
+            border-color: #0f766e;
+            box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.15);
+            background: #ffffff;
+        }
+
+        .inputWrap svg {
+            flex-shrink: 0;
+            color: #94a3b8;
+            margin-right: 10px;
+        }
+
+        .inputWrap input {
+            flex: 1;
+            height: 100%;
+            border: none;
+            outline: none;
+            background: transparent;
+            font-size: 14px;
+            color: #111827;
+            min-width: 0;
+        }
+
+        .inputWrap input::placeholder {
+            color: #9aa4b2;
+        }
+
+        .eyeToggle {
+            display: flex;
+            align-items: center;
+            cursor: pointer;
+            color: #64748b;
+            transition: color 0.2s;
+            padding: 4px;
+        }
+
+        .eyeToggle:hover {
+            color: #0f766e;
+        }
+
+        .errorBox {
+            padding: 11px 14px;
+            font-size: 13px;
+            color: #b91c1c;
+            background: #fff1f2;
+            border: 1px solid #fecdd3;
+            border-radius: 12px;
+            margin-bottom: 16px;
+            display: none;
+        }
+
+        .rememberRow {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            font-size: 13px;
+            color: #6b7280;
+            cursor: pointer;
+            user-select: none;
+            margin: -6px 0 16px;
+        }
+
+        .rememberRow input[type="checkbox"] {
+            width: 15px;
+            height: 15px;
+            accent-color: #2563eb;
+            cursor: pointer;
+        }
+
+        .errorBox.show {
+            display: block;
+        }
+
+        .submitBtn {
+            width: 100%;
+            height: 52px;
+            font-size: 15px;
+            font-weight: 600;
+            font-family: inherit;
+            border-radius: 14px;
+            background: linear-gradient(135deg, #0f766e 0%, #14b8a6 55%, #22d3ee 100%);
+            border: none;
+            color: #ffffff;
+            letter-spacing: 0.5px;
+            box-shadow: 0 14px 26px rgba(15, 118, 110, 0.24);
+            transition: transform 0.2s, box-shadow 0.2s, opacity 0.2s;
+            cursor: pointer;
+        }
+
+        .submitBtn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 16px 28px rgba(15, 118, 110, 0.32);
+        }
+
+        .submitBtn:active {
+            transform: translateY(1px);
+            opacity: 0.85;
+        }
+
+        .submitBtn:disabled {
+            opacity: 0.7;
+            cursor: wait;
+        }
+
+        .footerHint {
+            text-align: center;
+            font-size: 12px;
+            color: #64748b;
+            margin: 20px 6px 0;
+            line-height: 1.6;
+        }
+    </style>
 </head>
 
 <body>
-    <div class="layadmin-user-login layadmin-user-display-show" id="LAY-user-login" style="display: none;">
-        <div class="layadmin-user-login-main">
-            <div class="layadmin-user-login-box layadmin-user-login-header">
-                <h2>登入</h2>
-                <p> </p>
+    <div class="container">
+        <!-- 左侧：品牌 + 四个小人 -->
+        <div class="leftPanel">
+            <div class="leftTop">
+                <div class="brandMark">
+                    <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+                        <rect width="28" height="28" rx="7" fill="#6C3FF5" fill-opacity="0.15" />
+                        <path d="M7 14L12 9L17 14L12 19L7 14Z" fill="#6C3FF5" fill-opacity="0.9" />
+                        <path d="M13 14L18 9L21 12V16L18 19L13 14Z" fill="#14B8A6" fill-opacity="0.7" />
+                    </svg>
+                </div>
+                <span class="brandName">缠论解盘</span>
             </div>
-            <form action="/login" method="post">
 
-
-                <div class="layadmin-user-login-box layadmin-user-login-body layui-form">
-                    <div class="layui-form-item">
-                        <label class="layadmin-user-login-icon layui-icon layui-icon-password"
-                            for="LAY-user-login-password"></label>
-                        <input type="password" name="password" id="LAY-user-login-password" lay-verify="required"
-                            placeholder="密码" class="layui-input">
+            <div class="charactersArea">
+                <div class="charStage" id="charStage">
+                    <!-- 紫色小人（高瘦矩形） -->
+                    <div class="charBody" id="purpleBody"
+                        style="left: 70px; width: 180px; height: 400px; background: #6C3FF5; border-radius: 10px 10px 0 0; z-index: 1;">
+                        <div class="charFace" id="purpleFace" style="left: 45px; top: 40px; gap: 32px;">
+                            <div class="eyeball" style="width: 18px; height: 18px;">
+                                <div class="eyeball-pupil" style="width: 7px; height: 7px;"></div>
+                            </div>
+                            <div class="eyeball" style="width: 18px; height: 18px;">
+                                <div class="eyeball-pupil" style="width: 7px; height: 7px;"></div>
+                            </div>
+                        </div>
                     </div>
-
-                    <div class="layui-form-item">
-                        <button class="layui-btn layui-btn-fluid" lay-submit lay-filter="LAY-user-login-submit"
-                            type="submit">登 入</button>
+                    <!-- 黑色小人（中高矩形） -->
+                    <div class="charBody" id="blackBody"
+                        style="left: 240px; width: 120px; height: 310px; background: #2D2D2D; border-radius: 8px 8px 0 0; z-index: 2;">
+                        <div class="charFace" id="blackFace" style="left: 26px; top: 32px; gap: 24px;">
+                            <div class="eyeball" style="width: 16px; height: 16px;">
+                                <div class="eyeball-pupil" style="width: 6px; height: 6px;"></div>
+                            </div>
+                            <div class="eyeball" style="width: 16px; height: 16px;">
+                                <div class="eyeball-pupil" style="width: 6px; height: 6px;"></div>
+                            </div>
+                        </div>
                     </div>
-                    <div class="layui-trans layui-form-item layadmin-user-login-other">
-                        <p> {{ emsg }} </p>
+                    <!-- 橙色小人（矮圆顶） -->
+                    <div class="charBody" id="orangeBody"
+                        style="left: 0px; width: 240px; height: 200px; background: #FF9B6B; border-radius: 120px 120px 0 0; z-index: 3;">
+                        <div class="charFace" id="orangeFace" style="left: 82px; top: 90px; gap: 32px;">
+                            <div class="pupil" style="width: 12px; height: 12px;"></div>
+                            <div class="pupil" style="width: 12px; height: 12px;"></div>
+                        </div>
+                    </div>
+                    <!-- 黄色小人（圆顶 + 嘴） -->
+                    <div class="charBody" id="yellowBody"
+                        style="left: 310px; width: 140px; height: 230px; background: #E8D754; border-radius: 70px 70px 0 0; z-index: 4;">
+                        <div class="charFace" id="yellowFace" style="left: 52px; top: 40px; gap: 24px;">
+                            <div class="pupil" style="width: 12px; height: 12px;"></div>
+                            <div class="pupil" style="width: 12px; height: 12px;"></div>
+                        </div>
+                        <div class="char-mouth" id="yellowMouth" style="left: 40px; top: 88px;"></div>
                     </div>
                 </div>
-            </form>
+            </div>
+
+            <div class="decorBlur1"></div>
+            <div class="decorBlur2"></div>
+            <div class="decorGrid"></div>
+        </div>
+
+        <!-- 右侧：登录表单 -->
+        <div class="rightPanel">
+            <div class="formWrapper">
+                <p class="panelTag">WELCOME BACK</p>
+                <div class="mobileLogo">
+                    <div class="mobileLogoIcon">
+                        <svg width="20" height="20" viewBox="0 0 28 28" fill="none">
+                            <path d="M7 14L12 9L17 14L12 19L7 14Z" fill="#1E40AF" fill-opacity="0.9" />
+                            <path d="M13 14L18 9L21 12V16L18 19L13 14Z" fill="#3B82F6" fill-opacity="0.7" />
+                        </svg>
+                    </div>
+                    <span>缠论解盘</span>
+                </div>
+
+                <div class="formHeader">
+                    <h1 class="formTitle">进入缠论解盘</h1>
+                    <p class="formSubtitle">K线结构分析 · 自选监控提醒 · AI 智能解盘，一站式缠论工作台</p>
+                </div>
+
+                <form action="/login" method="post" id="loginForm">
+                    <div class="fieldLabel">用户名</div>
+                    <div class="fieldGroup">
+                        <div class="inputWrap">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2">
+                                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                                <circle cx="12" cy="7" r="4"></circle>
+                            </svg>
+                            <input type="text" name="username" id="loginUsername" placeholder="请输入用户名"
+                                autocomplete="username">
+                        </div>
+                    </div>
+
+                    <div class="fieldLabel">访问密钥</div>
+                    <div class="fieldGroup">
+                        <div class="inputWrap">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2">
+                                <rect x="3" y="11" width="18" height="11" rx="2"></rect>
+                                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                            </svg>
+                            <input type="password" name="password" id="loginPassword" placeholder="请输入访问密钥"
+                                autocomplete="current-password">
+                            <span class="eyeToggle" id="eyeToggle" title="显示 / 隐藏 密码">
+                                <svg id="eyeIconClosed" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                                    stroke="currentColor" stroke-width="2">
+                                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                                    <line x1="1" y1="1" x2="23" y2="23"></line>
+                                </svg>
+                                <svg id="eyeIconOpen" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                                    stroke="currentColor" stroke-width="2" style="display: none;">
+                                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                    <circle cx="12" cy="12" r="3"></circle>
+                                </svg>
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="errorBox" id="errorBox">{{ emsg }}</div>
+
+                    <div class="fieldGroup">
+                        <label class="rememberRow">
+                            <input type="checkbox" name="remember" id="rememberMe">
+                            <span>记住我（7 天内免登录）</span>
+                        </label>
+                    </div>
+
+                    <div class="fieldGroup">
+                        <button class="submitBtn" type="submit" id="submitBtn">进入工作空间</button>
+                    </div>
+                </form>
+
+                <p class="footerHint">继续即代表同意合理使用本系统 · 账号请联系管理员开通</p>
+            </div>
         </div>
     </div>
 
+    <script>
+        (function () {
+            // ================== 表单基础行为 ==================
+            var emsg = (document.getElementById("errorBox").textContent || "").trim();
+            if (emsg) {
+                document.getElementById("errorBox").classList.add("show");
+            }
+
+            var usernameEl = document.getElementById("loginUsername");
+            var passwordEl = document.getElementById("loginPassword");
+            var eyeToggle = document.getElementById("eyeToggle");
+            var eyeOpen = document.getElementById("eyeIconOpen");
+            var eyeClosed = document.getElementById("eyeIconClosed");
+            var submitBtn = document.getElementById("submitBtn");
+
+            var showPassword = false;
+            eyeToggle.addEventListener("click", function () {
+                showPassword = !showPassword;
+                passwordEl.type = showPassword ? "text" : "password";
+                eyeOpen.style.display = showPassword ? "" : "none";
+                eyeClosed.style.display = showPassword ? "none" : "";
+            });
+
+            document.getElementById("loginForm").addEventListener("submit", function () {
+                submitBtn.disabled = true;
+                submitBtn.textContent = "安全验证中...";
+            });
+
+            // ================== 小人动画（Peek-Free-Login 风格） ==================
+            var stage = document.getElementById("charStage");
+            if (!stage) return;
+
+            var mouse = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+            window.addEventListener("mousemove", function (e) {
+                mouse.x = e.clientX;
+                mouse.y = e.clientY;
+            }, { passive: true });
+
+            var els = {
+                purple: document.getElementById("purpleBody"),
+                black: document.getElementById("blackBody"),
+                orange: document.getElementById("orangeBody"),
+                yellow: document.getElementById("yellowBody"),
+                purpleFace: document.getElementById("purpleFace"),
+                blackFace: document.getElementById("blackFace"),
+                orangeFace: document.getElementById("orangeFace"),
+                yellowFace: document.getElementById("yellowFace"),
+                yellowMouth: document.getElementById("yellowMouth"),
+            };
+
+            // 平滑插值器（替代 gsap.quickTo：每帧向目标靠近）
+            function lerpTo(cur, target, k) {
+                return cur + (target - cur) * k;
+            }
+
+            var state = {
+                skew: { purple: 0, black: 0, orange: 0, yellow: 0 },
+                x: { purple: 0, black: 0 },
+                height: { purple: 400 },
+                faceLeft: { purple: 45, black: 26 },
+                faceTop: { purple: 40, black: 32 },
+                faceXY: { orange: { x: 0, y: 0 }, yellow: { x: 0, y: 0 } },
+                mouthXY: { x: 0, y: 0 },
+            };
+
+            // 各状态下的姿势目标（数值对应参考实现）
+            var isTyping = false;
+            var pwFocused = false;
+            var pwLen = 0;
+            var lookUntil = 0; // 互相看的截止时间戳
+
+            usernameEl.addEventListener("focus", function () {
+                isTyping = true;
+                lookUntil = performance.now() + 800;
+            });
+            usernameEl.addEventListener("blur", function () { isTyping = false; });
+            passwordEl.addEventListener("focus", function () { pwFocused = true; });
+            passwordEl.addEventListener("blur", function () { pwFocused = false; });
+            passwordEl.addEventListener("input", function () { pwLen = passwordEl.value.length; });
+
+            function calcPos(el) {
+                var rect = el.getBoundingClientRect();
+                var cx = rect.left + rect.width / 2;
+                var cy = rect.top + rect.height / 3;
+                var dx = mouse.x - cx;
+                var dy = mouse.y - cy;
+                return {
+                    faceX: Math.max(-15, Math.min(15, dx / 20)),
+                    faceY: Math.max(-10, Math.min(10, dy / 30)),
+                    bodySkew: Math.max(-6, Math.min(6, -dx / 120)),
+                };
+            }
+
+            function calcEyePos(el, maxDist) {
+                var r = el.getBoundingClientRect();
+                var cx = r.left + r.width / 2;
+                var cy = r.top + r.height / 2;
+                var dx = mouse.x - cx;
+                var dy = mouse.y - cy;
+                var dist = Math.min(Math.sqrt(dx * dx + dy * dy), maxDist);
+                var angle = Math.atan2(dy, dx);
+                return { x: Math.cos(angle) * dist, y: Math.sin(angle) * dist };
+            }
+
+            var K = 0.16; // 插值系数
+
+            window.__tickErrs = [];
+            function tick(now) {
+                try {
+                    tickInner(now);
+                } catch (err) {
+                    window.__tickErrs.push(String(err && err.stack || err));
+                }
+                requestAnimationFrame(tick);
+            }
+
+            function tickInner(now) {
+                var guard = pwFocused;
+                var showing = pwLen > 0 && showPassword && !guard;
+                var hiding = pwLen > 0 && !showPassword && !guard;
+                var looking = now < lookUntil;
+
+                if (guard) {
+                    // 密码输入守卫姿态：全部转过身背对表单，不看密码
+                    state.skew.purple = lerpTo(state.skew.purple, 0, K);
+                    state.skew.black = lerpTo(state.skew.black, 0, K);
+                    state.skew.orange = lerpTo(state.skew.orange, 0, K);
+                    state.skew.yellow = lerpTo(state.skew.yellow, 0, K);
+                    state.x.purple = lerpTo(state.x.purple, 0, K);
+                    state.height.purple = lerpTo(state.height.purple, 400, K);
+                    state.faceLeft.purple = lerpTo(state.faceLeft.purple, 24, K);
+                    state.faceTop.purple = lerpTo(state.faceTop.purple, 22, K);
+                    state.faceLeft.black = lerpTo(state.faceLeft.black, 14, K);
+                    state.faceTop.black = lerpTo(state.faceTop.black, 20, K);
+                    state.faceXY.orange.x = lerpTo(state.faceXY.orange.x, 22 - 82, K);
+                    state.faceXY.orange.y = lerpTo(state.faceXY.orange.y, 72 - 90, K);
+                    state.faceXY.yellow.x = lerpTo(state.faceXY.yellow.x, 12 - 52, K);
+                    state.faceXY.yellow.y = lerpTo(state.faceXY.yellow.y, 22 - 40, K);
+                    state.mouthXY.x = lerpTo(state.mouthXY.x, -14, K);
+                    state.mouthXY.y = lerpTo(state.mouthXY.y, -8, K);
+                    setPupils(-5, -5, K);
+                } else if (showing) {
+                    // 密码可见：大家一起凑近偷看
+                    state.skew.purple = lerpTo(state.skew.purple, 0, K);
+                    state.skew.black = lerpTo(state.skew.black, 0, K);
+                    state.skew.orange = lerpTo(state.skew.orange, 0, K);
+                    state.skew.yellow = lerpTo(state.skew.yellow, 0, K);
+                    state.x.purple = lerpTo(state.x.purple, 0, K);
+                    state.height.purple = lerpTo(state.height.purple, 400, K);
+                    state.faceLeft.purple = lerpTo(state.faceLeft.purple, 20, K);
+                    state.faceTop.purple = lerpTo(state.faceTop.purple, 35, K);
+                    state.faceLeft.black = lerpTo(state.faceLeft.black, 10, K);
+                    state.faceTop.black = lerpTo(state.faceTop.black, 28, K);
+                    state.faceXY.orange.x = lerpTo(state.faceXY.orange.x, 50 - 82, K);
+                    state.faceXY.orange.y = lerpTo(state.faceXY.orange.y, 85 - 90, K);
+                    state.faceXY.yellow.x = lerpTo(state.faceXY.yellow.x, 20 - 52, K);
+                    state.faceXY.yellow.y = lerpTo(state.faceXY.yellow.y, 35 - 40, K);
+                    state.mouthXY.x = lerpTo(state.mouthXY.x, 10 - 40, K);
+                    state.mouthXY.y = lerpTo(state.mouthXY.y, 0, K);
+                    // 紫色小人周期性 peek
+                    setPupils(peekOn ? 4 : -4, peekOn ? 5 : -4, K);
+                } else {
+                    // 默认 / 输入用户名：身体与视线跟随鼠标
+                    var pp = calcPos(els.purple);
+                    var bp = calcPos(els.black);
+                    var op = calcPos(els.orange);
+                    var yp = calcPos(els.yellow);
+
+                    if (isTyping || hiding) {
+                        state.skew.purple = lerpTo(state.skew.purple, pp.bodySkew - 12, K);
+                        state.x.purple = lerpTo(state.x.purple, 40, K);
+                        state.height.purple = lerpTo(state.height.purple, 440, K);
+                    } else {
+                        state.skew.purple = lerpTo(state.skew.purple, pp.bodySkew, K);
+                        state.x.purple = lerpTo(state.x.purple, 0, K);
+                        state.height.purple = lerpTo(state.height.purple, 400, K);
+                    }
+
+                    if (looking) {
+                        state.skew.black = lerpTo(state.skew.black, bp.bodySkew * 1.5 + 10, K);
+                        state.x.black = lerpTo(state.x.black, 20, K);
+                    } else {
+                        state.skew.black = lerpTo(state.skew.black, bp.bodySkew * (isTyping || hiding ? 1.5 : 1), K);
+                        state.x.black = lerpTo(state.x.black, 0, K);
+                    }
+
+                    state.skew.orange = lerpTo(state.skew.orange, op.bodySkew, K);
+                    state.skew.yellow = lerpTo(state.skew.yellow, yp.bodySkew, K);
+                    state.faceXY.orange.x = lerpTo(state.faceXY.orange.x, op.faceX, K);
+                    state.faceXY.orange.y = lerpTo(state.faceXY.orange.y, op.faceY, K);
+                    state.faceXY.yellow.x = lerpTo(state.faceXY.yellow.x, yp.faceX, K);
+                    state.faceXY.yellow.y = lerpTo(state.faceXY.yellow.y, yp.faceY, K);
+                    state.mouthXY.x = lerpTo(state.mouthXY.x, yp.faceX, K);
+                    state.mouthXY.y = lerpTo(state.mouthXY.y, yp.faceY, K);
+
+                    if (looking) {
+                        // 输入用户名起手：紫黑两个小人互相看一眼
+                        state.faceLeft.purple = lerpTo(state.faceLeft.purple, 55, K);
+                        state.faceTop.purple = lerpTo(state.faceTop.purple, 65, K);
+                        state.faceLeft.black = lerpTo(state.faceLeft.black, 32, K);
+                        state.faceTop.black = lerpTo(state.faceTop.black, 12, K);
+                        setEyeballPupils(els.purple, 3, 4, K);
+                        setEyeballPupils(els.black, 0, -4, K);
+                    } else {
+                        var pfx = pp.faceX >= 0 ? Math.min(25, pp.faceX * 1.5) : pp.faceX;
+                        state.faceLeft.purple = lerpTo(state.faceLeft.purple, (hiding ? 55 : 45) + (hiding ? 0 : pfx), K);
+                        state.faceTop.purple = lerpTo(state.faceTop.purple, (hiding ? 65 : 40) + pp.faceY, K);
+                        state.faceLeft.black = lerpTo(state.faceLeft.black, 26 + bp.faceX, K);
+                        state.faceTop.black = lerpTo(state.faceTop.black, 32 + bp.faceY, K);
+                        // 瞳孔实时跟随鼠标
+                        followPupils(els.purple, 5);
+                        followPupils(els.black, 5);
+                    }
+                    followPupils(els.orange, 5);
+                    followPupils(els.yellow, 5);
+                }
+
+                applyStyles();
+            }
+
+            // peek 调度（显示密码时紫色小人偷看）
+            var peekOn = false;
+            (function schedulePeekTimer() {
+                setTimeout(function () {
+                    peekOn = !peekOn;
+                    setTimeout(function () { peekOn = !peekOn; }, 800);
+                    schedulePeekTimer();
+                }, 2000 + Math.random() * 3000);
+            })();
+
+            function setEyeballPupils(body, x, y, k) {
+                body.querySelectorAll(".eyeball-pupil").forEach(function (p) {
+                    var cx = parseFloat(p.dataset.x || 0), cy = parseFloat(p.dataset.y || 0);
+                    p.dataset.x = lerpTo(cx, x, k); p.dataset.y = lerpTo(cy, y, k);
+                    p.style.transform = "translate(" + p.dataset.x + "px," + p.dataset.y + "px)";
+                });
+            }
+
+            function followPupils(body, maxDist) {
+                body.querySelectorAll(".eyeball, .pupil").forEach(function (el) {
+                    var pupil = el.classList.contains("eyeball") ? el.querySelector(".eyeball-pupil") : el;
+                    if (!pupil) return;
+                    var pos = calcEyePos(el, maxDist);
+                    pupil.dataset.x = pos.x; pupil.dataset.y = pos.y;
+                    pupil.style.transform = "translate(" + pos.x + "px," + pos.y + "px)";
+                });
+            }
+
+            function setPupils(x, y, k) {
+                ["purple", "black", "orange", "yellow"].forEach(function (name) {
+                    var body = els[name];
+                    body.querySelectorAll(".eyeball-pupil, .pupil").forEach(function (p) {
+                        var cx = parseFloat(p.dataset.x || 0), cy = parseFloat(p.dataset.y || 0);
+                        p.dataset.x = lerpTo(cx, x, k); p.dataset.y = lerpTo(cy, y, k);
+                        p.style.transform = "translate(" + p.dataset.x + "px," + p.dataset.y + "px)";
+                    });
+                });
+            }
+
+            function applyStyles() {
+                els.purple.style.transform = "skewX(" + state.skew.purple + "deg) translateX(" + state.x.purple + "px)";
+                els.purple.style.height = state.height.purple + "px";
+                els.black.style.transform = "skewX(" + state.skew.black + "deg) translateX(" + state.x.black + "px)";
+                els.orange.style.transform = "skewX(" + state.skew.orange + "deg)";
+                els.yellow.style.transform = "skewX(" + state.skew.yellow + "deg)";
+                els.purpleFace.style.left = state.faceLeft.purple + "px";
+                els.purpleFace.style.top = state.faceTop.purple + "px";
+                els.blackFace.style.left = state.faceLeft.black + "px";
+                els.blackFace.style.top = state.faceTop.black + "px";
+                els.orangeFace.style.transform = "translate(" + state.faceXY.orange.x + "px," + state.faceXY.orange.y + "px)";
+                els.yellowFace.style.transform = "translate(" + state.faceXY.yellow.x + "px," + state.faceXY.yellow.y + "px)";
+                els.yellowMouth.style.transform = "translate(" + state.mouthXY.x + "px," + state.mouthXY.y + "px)";
+            }
+
+            // 紫色 / 黑色小人随机眨眼
+            function scheduleBlink(body, size) {
+                setTimeout(function () {
+                    var eyes = body.querySelectorAll(".eyeball");
+                    eyes.forEach(function (e) { e.style.transition = "height 0.08s"; e.style.height = "2px"; });
+                    setTimeout(function () {
+                        eyes.forEach(function (e) { e.style.height = size + "px"; });
+                        scheduleBlink(body, size);
+                    }, 150);
+                }, 3000 + Math.random() * 4000);
+            }
+            scheduleBlink(els.purple, 18);
+            scheduleBlink(els.black, 16);
+
+            requestAnimationFrame(tick);
+        })();
+    </script>
 </body>
 
 </html>

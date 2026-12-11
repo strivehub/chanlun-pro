@@ -43,10 +43,11 @@ class AITaskManager:
         for tid in expired:
             del self._tasks[tid]
 
-    def submit(self, func, *args) -> str:
+    def submit(self, func, *args, user_id=None) -> str:
         """
         提交任务，立即返回 task_id。
         func 抛出的任何异常都会被封装为 {"ok": False, "msg": ...} 结果。
+        user_id：任务归属，查询时校验，防止跨用户凭 task_id 读取他人 AI 结果。
         """
         task_id = uuid.uuid4().hex
         with self._lock:
@@ -56,6 +57,7 @@ class AITaskManager:
                 "result": None,
                 "created_at": time.time(),
                 "finished_at": None,
+                "user_id": user_id,
             }
 
         def _run():
@@ -74,16 +76,23 @@ class AITaskManager:
         self._executor.submit(_run)
         return task_id
 
-    def get(self, task_id: str) -> dict:
+    def get(self, task_id: str, user_id=None) -> dict:
         """
         查询任务状态。
         返回 {"state": "running"} 或 {"state": "done", "result": ...}，
         任务不存在（已清理/非法 id）返回 {"state": "not_found"}。
+        传 user_id 时校验归属，跨用户访问按不存在处理。
         """
         with self._lock:
             self._cleanup_locked()
             t = self._tasks.get(task_id)
             if t is None:
+                return {"state": "not_found"}
+            if (
+                user_id is not None
+                and t.get("user_id") is not None
+                and t["user_id"] != user_id
+            ):
                 return {"state": "not_found"}
             if not t["done"]:
                 return {"state": "running"}

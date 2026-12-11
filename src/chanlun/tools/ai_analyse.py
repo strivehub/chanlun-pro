@@ -2,6 +2,7 @@ import datetime
 from typing import Union
 
 from chanlun import fun
+from chanlun.ai_quota import check_ai_quota, record_ai_usage
 from chanlun.cl_interface import BI, ICL, XD
 from chanlun.cl_utils import query_cl_chart_config, web_batch_get_cl_datas
 from chanlun.db import TableByAIAnalyse, db
@@ -15,8 +16,9 @@ class AIAnalyse:
     # 提示词版本：随指令层变更递增，prompt 字段落库可追溯（单一来源见 ai_prompts）
     PROMPT_VERSION = ai_prompts.PROMPT_VERSION
 
-    def __init__(self, market: str):
+    def __init__(self, market: str, user_id: int = 0):
         self.market = market
+        self.user_id = user_id  # 所属用户（配额检查/流水/记录归属）
         self.ex = get_exchange(market=Market(self.market))
 
         # 枚举映射统一由 ai_prompts 共享层维护（属性名保留历史拼写以兼容既有引用）
@@ -31,6 +33,10 @@ class AIAnalyse:
         """
         获取缠论数据，生成 prompt，调用接口进行分析，并返回数据
         """
+        # 配额检查（等级/有效期/次数/额度）；无 user 上下文或超限直接拒
+        allowed, reason = check_ai_quota(db, self.user_id)
+        if not allowed:
+            return {"ok": False, "msg": reason}
 
         cl_config = query_cl_chart_config(self.market, code)
         stock = self.ex.stock_info(code)
@@ -60,9 +66,15 @@ class AIAnalyse:
                     msg=analyse_res["msg"],
                     prompt=full_prompt,
                     dt=datetime.datetime.now(),
+                    user_id=self.user_id,
                 )
                 session.add(record)
                 session.commit()
+            # token 用量流水（vip 计日次 / plus_vip 计月额度）
+            record_ai_usage(
+                db, self.user_id, "analyse", analyse_res["model"],
+                analyse_res.get("usage"),
+            )
 
         # 透传 LLM 调用结果，失败不能谎报 ok（前端据 ok 提示"分析成功"）
         return {"ok": analyse_res["ok"], "msg": analyse_res["msg"]}
@@ -79,10 +91,13 @@ class AIAnalyse:
             tuple: (记录列表, 总记录数)
         """
         with db.Session() as session:
-            # 查询总记录数
+            # 查询总记录数（按当前用户隔离）
             total = (
                 session.query(TableByAIAnalyse)
-                .filter(TableByAIAnalyse.market == self.market)
+                .filter(
+                    TableByAIAnalyse.market == self.market,
+                    TableByAIAnalyse.user_id == self.user_id,
+                )
                 .count()
             )
 
@@ -90,7 +105,10 @@ class AIAnalyse:
             offset = (page - 1) * limit
             records = (
                 session.query(TableByAIAnalyse)
-                .filter(TableByAIAnalyse.market == self.market)
+                .filter(
+                    TableByAIAnalyse.market == self.market,
+                    TableByAIAnalyse.user_id == self.user_id,
+                )
                 .order_by(TableByAIAnalyse.dt.desc())
                 .offset(offset)
                 .limit(limit)

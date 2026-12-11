@@ -52,7 +52,7 @@ class AlertTasks(object):
         if ex.now_trading() is False:
             return True
 
-        zx = ZiXuan(alert_config.market)
+        zx = ZiXuan(alert_config.market, user_id=alert_config.user_id or 0)
         # 获取自选股票
         stocks = zx.zx_stocks(alert_config.zx_group)
         self.log.info(
@@ -108,6 +108,7 @@ class AlertTasks(object):
                     },
                     is_send_msg=bool(alert_config.is_send_msg),
                     cl_config=cl_config,
+                    user_id=alert_config.user_id or 0,
                 )
             except Exception as e:
                 self.log.error(f"run {s['code']} alert exception {e}")
@@ -115,16 +116,19 @@ class AlertTasks(object):
         return True
 
     @staticmethod
-    def task_list(market: str = None) -> List[TableByAlertTask]:
+    def task_list(
+        market: str = None, user_id: int = None
+    ) -> List[TableByAlertTask]:
         """
-        获取警报列表
+        获取警报列表（后台调度不传 user_id 时返回全部用户的任务）
         """
-        alert_list = db.task_query(market=market)
+        alert_list = db.task_query(market=market, user_id=user_id)
         return alert_list
 
     @staticmethod
-    def alert_get(_id) -> TableByAlertTask:
-        alert_config = db.task_query(id=_id)
+    def alert_get(_id, user_id: int = None) -> TableByAlertTask:
+        """按 id 取警报任务配置。传 user_id 时仅允许取本人任务（防跨用户 IDOR）；后台调度不传。"""
+        alert_config = db.task_query(id=_id, user_id=user_id)
         if alert_config is None or len(alert_config) == 0:
             return None
         alert_config = alert_config[0]
@@ -132,24 +136,25 @@ class AlertTasks(object):
 
     def alert_save(self, alert_config: Dict):
         """
-        添加一个警报
+        添加一个警报（alert_config 须携带 user_id）
         """
+        alert_config.setdefault("user_id", 0)
         if alert_config["id"] == "":
             del alert_config["id"]
             db.task_save(**alert_config)
         else:
             alert_config["id"] = int(alert_config["id"])
-            db.task_update(**alert_config)
+            db.task_update(**alert_config)  # alert_config 内含 user_id，仅允许更新本人任务
 
         # 重新运行新的监控
         self.run()
         return True
 
-    def alert_del(self, alert_id):
+    def alert_del(self, alert_id, user_id: int = None):
         """
-        删除一个警报
+        删除一个警报（带 user_id 时仅允许删除本人警报）
         """
-        db.task_delete(alert_id)
+        db.task_delete(alert_id, user_id=user_id)
         self.run()
         return True
 
