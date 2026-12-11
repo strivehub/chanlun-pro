@@ -334,12 +334,15 @@ var AIPrediction = (function () {
     const style = fdoc.createElement("style");
     style.id = "cl-ai-label-styles";
     style.textContent = `
-.cl-ai-label-card{position:absolute;pointer-events:none;z-index:5;
+.cl-ai-label-card{position:absolute;pointer-events:auto;z-index:5;
   max-width:150px;padding:6px 9px;font-size:11px;line-height:1.6;
   color:#1F2933;background:rgba(255,255,255,0.9);
   border:1px solid rgba(0,0,0,0.1);border-left:3px solid #2874A6;
   border-radius:5px;box-shadow:0 2px 10px rgba(0,0,0,0.12);
-  word-break:break-all;white-space:normal;}
+  word-break:break-all;white-space:normal;
+  cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;}
+.cl-ai-label-card.cl-ai-dragging{cursor:grabbing;box-shadow:0 4px 16px rgba(0,0,0,0.22);}
+.cl-ai-label-svg{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:4;}
 .cl-ai-label-title{font-weight:700;margin-bottom:2px;}
 `;
     (fdoc.head || fdoc.documentElement).appendChild(style);
@@ -358,6 +361,10 @@ var AIPrediction = (function () {
     root.style.position = "absolute";
     root.style.pointerEvents = "none";
     root.style.zIndex = "5";
+    // 连线/锚点 SVG 层（连线始终显示，颜色随分类；拖动后拉伸跟随）
+    const svg = fdoc.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "cl-ai-label-svg");
+    root.appendChild(svg);
     root.style.left = "0";
     root.style.top = "0";
     root.style.width = "100%";
@@ -368,10 +375,12 @@ var AIPrediction = (function () {
       iframe: iframe,
       fdoc: fdoc,
       root: root,
+      svg: svg,
       cards: [],
       api: null,
       sub: null,
       onResize: null,
+      dragging: null,
     };
     // 平移/缩放实时重定位
     layer.sub = function () {
@@ -420,13 +429,14 @@ var AIPrediction = (function () {
     return layer.api;
   }
 
-  function buildLabelCard(layer, classes, index) {
+  function buildLabelCard(manager, layer, classes, index) {
     const prediction = classes[index];
     const color = classColor(prediction, index);
     const probability = Math.round(
       Number(prediction.probability || 0) * 100
     );
-    const el = layer.fdoc.createElement("div");
+    const fdoc = layer.fdoc;
+    const el = fdoc.createElement("div");
     el.className = "cl-ai-label-card";
     el.style.borderLeftColor = color;
     let html =
@@ -448,6 +458,7 @@ var AIPrediction = (function () {
       }
     });
     el.innerHTML = html;
+    el.title = "可拖动；双击回到默认位置";
     layer.root.appendChild(el);
     // 锚点：首根笔终点（笔说明与边界线汇聚处，语义上的"预测起点"）
     const firstBiEnd =
@@ -458,13 +469,75 @@ var AIPrediction = (function () {
       el.remove();
       return null;
     }
-    return {
+    // 连线（锚点→卡片边界，始终显示）+ 锚点小圆点，随分类配色
+    const ns = "http://www.w3.org/2000/svg";
+    const line = fdoc.createElementNS(ns, "line");
+    line.setAttribute("stroke", color);
+    line.setAttribute("stroke-opacity", "0.75");
+    line.setAttribute("stroke-width", "1.2");
+    const dot = fdoc.createElementNS(ns, "circle");
+    dot.setAttribute("r", "2.6");
+    dot.setAttribute("fill", color);
+    layer.svg.appendChild(line);
+    layer.svg.appendChild(dot);
+    const card = {
       el: el,
+      line: line,
+      dot: dot,
       time: firstBiEnd.time,
       price: firstBiEnd.price,
       w: el.offsetWidth || 150,
       h: el.offsetHeight || 40,
+      off: { x: 0, y: 0, dragged: false }, // 相对默认位置的拖动偏移
     };
+    bindCardDrag(manager, layer, card);
+    return card;
+  }
+
+  // 卡片拖动（与背驰气泡一致的 pointer capture 模式）；
+  // 双击重置：off 复位并回到默认自动避让位置
+  function bindCardDrag(manager, layer, card) {
+    const el = card.el;
+    el.addEventListener("pointerdown", function (ev) {
+      ev.stopPropagation();
+      ev.preventDefault();
+      try {
+        el.setPointerCapture(ev.pointerId);
+      } catch (e) {
+        /* capture 失败不阻断拖动 */
+      }
+      el.classList.add("cl-ai-dragging");
+      layer.dragging = {
+        card: card,
+        px: ev.clientX,
+        py: ev.clientY,
+        base: { x: card.off.x, y: card.off.y },
+      };
+    });
+    el.addEventListener("pointermove", function (ev) {
+      const drag = layer.dragging;
+      if (!drag || drag.card !== card) return;
+      ev.stopPropagation();
+      card.off = {
+        x: drag.base.x + (ev.clientX - drag.px),
+        y: drag.base.y + (ev.clientY - drag.py),
+        dragged: true,
+      };
+      repositionLabels(manager);
+    });
+    const endDrag = function () {
+      if (layer.dragging && layer.dragging.card === card) {
+        layer.dragging = null;
+        el.classList.remove("cl-ai-dragging");
+      }
+    };
+    el.addEventListener("pointerup", endDrag);
+    el.addEventListener("pointercancel", endDrag);
+    el.addEventListener("dblclick", function (ev) {
+      ev.stopPropagation();
+      card.off = { x: 0, y: 0, dragged: false };
+      repositionLabels(manager);
+    });
   }
 
   function renderLabels(manager, container, classes) {
@@ -472,7 +545,7 @@ var AIPrediction = (function () {
     const layer = ensureLabelLayer(manager);
     if (!layer) return;
     for (let i = 0; i < classes.length; i++) {
-      const card = buildLabelCard(layer, classes, i);
+      const card = buildLabelCard(manager, layer, classes, i);
       if (card) layer.cards.push(card);
     }
     repositionLabels(manager);
@@ -485,18 +558,25 @@ var AIPrediction = (function () {
     const api = labelApiFns(manager, layer);
     if (!api) return;
     const placed = [];
+    const rootW = layer.root.clientWidth || 800;
+    const rootH = layer.root.clientHeight || 400;
     layer.cards.forEach(function (card) {
       const ax = api.x(card.time);
       const ay = api.y(card.price);
       if (ax == null || ay == null) {
         card.el.style.display = "none";
+        card.line.style.display = "none";
+        card.dot.style.display = "none";
         return;
       }
       card.el.style.display = "block";
+      card.line.style.display = "";
+      card.dot.style.display = "";
+      // 默认位置每次从当前锚点重算（锚点右侧 + 边界收缩 + 纵向避让），
+      // 使拖动偏移始终相对"锚点锚定的默认位"，平移/缩放后卡片跟随锚点
       let left = Math.round(ax) + 8;
       let top = Math.round(ay) - card.h / 2;
       // 边界收缩：不出主 pane 可视区
-      const rootW = layer.root.clientWidth || 800;
       if (left + card.w > rootW - 4) {
         left = Math.max(4, rootW - card.w - 4);
       }
@@ -512,10 +592,35 @@ var AIPrediction = (function () {
           top = p.top + p.h + 6;
         }
       }
-      const rootH = layer.root.clientHeight || 400;
       if (top + card.h > rootH - 4) top = Math.max(4, rootH - card.h - 4);
+      // 叠加用户拖动偏移（默认位锚定锚点，偏移即用户手动放置意图）
+      if (card.off.dragged) {
+        left += card.off.x;
+        top += card.off.y;
+      }
+      // 拖动后仍整体限制在可视区内
+      if (left + card.w > rootW - 4) left = Math.max(4, rootW - card.w - 4);
+      if (left < 4) left = 4;
+      if (top + card.h > rootH - 4) top = Math.max(4, rootH - card.h - 4);
+      if (top < 4) top = 4;
       card.el.style.left = left + "px";
       card.el.style.top = top + "px";
+      // 连线：锚点 → 卡片矩形边界（沿锚点到卡片中心方向求交，锚点在卡内则收到中心）
+      const cx = left + card.w / 2;
+      const cy = top + card.h / 2;
+      const dx = cx - ax;
+      const dy = cy - ay;
+      const tx = dx !== 0 ? (card.w / 2) / Math.abs(dx) : Infinity;
+      const ty = dy !== 0 ? (card.h / 2) / Math.abs(dy) : Infinity;
+      const tEdge = Math.min(tx, ty);
+      const ex = tEdge >= 1 ? cx : cx - dx * tEdge;
+      const ey = tEdge >= 1 ? cy : cy - dy * tEdge;
+      card.line.setAttribute("x1", ax);
+      card.line.setAttribute("y1", ay);
+      card.line.setAttribute("x2", ex);
+      card.line.setAttribute("y2", ey);
+      card.dot.setAttribute("cx", ax);
+      card.dot.setAttribute("cy", ay);
       placed.push({ left: left, top: top, w: card.w, h: card.h });
     });
   }
@@ -538,6 +643,8 @@ var AIPrediction = (function () {
     }
     layer.cards = [];
     layer.root = null;
+    layer.svg = null;
+    layer.dragging = null;
     layer.api = null;
     layer.sub = null;
     manager._aiLabelLayer = null;

@@ -90,13 +90,15 @@
         .layui-tab-title {
             height: 38px; display: flex; gap: 4px; align-items: center;
         }
-        .layui-tab-title li {
-            height: 32px; line-height: 32px; padding: 0 18px; margin: 0;
-            border-radius: 16px; font-size: 13px; color: var(--lay-color-text-2, #666);
-            transition: all .18s;
+        /* 加 .admin-wrap 提升特异性：模板 style 先于 layui.css 加载，同特异性会被其后规则覆盖 */
+        .admin-wrap .layui-tab-title li {
+            height: 32px; padding: 0 18px; margin: 0;
+            display: flex; align-items: center; justify-content: center;
+            line-height: 1; font-size: 13px; color: var(--lay-color-text-2, #666);
+            border-radius: 16px; transition: all .18s;
         }
-        .layui-tab-title li:hover { color: #1e9fff; background: rgba(30, 159, 255, .06); }
-        .layui-tab-title li.layui-this {
+        .admin-wrap .layui-tab-title li:hover { color: #1e9fff; background: rgba(30, 159, 255, .06); }
+        .admin-wrap .layui-tab-title li.layui-this {
             color: #fff !important; background: linear-gradient(90deg, #16baaa, #1e9fff);
             box-shadow: 0 2px 6px rgba(30, 159, 255, .3);
         }
@@ -113,6 +115,12 @@
         }
         .toolbar { margin-bottom: 10px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
         .toolbar .layui-input-inline { width: 170px; }
+        /* 原生 select 未被 layui 美化时约束在容器内，避免长选项撑宽压住按钮 */
+        .toolbar .layui-input-inline select {
+            width: 100%; box-sizing: border-box; height: 38px; padding: 0 8px;
+            border: 1px solid var(--lay-color-border-2, #eee); border-radius: 8px;
+            background: #fff; color: var(--lay-color-text-1, #333); outline: none;
+        }
         .toolbar .layui-btn { border-radius: 8px; }
 
         /* 等级徽标 */
@@ -760,7 +768,7 @@
                         { field: 'status', title: '状态', width: 100, templet: d => onlineTag(d.status) },
                         {
                             title: '操作', width: 110, align: 'center', templet: d => {
-                                if (d.role === 'admin') return '<span style="color:#999;">-</span>';
+                                if (d.role === 'admin') return '<span class="layui-badge-rim" style="color:#a0a6ad;cursor:default;">管理员豁免</span>';
                                 return `<button class="layui-btn layui-btn-xs" lay-event="kick"><i class="layui-icon layui-icon-logout"></i> 踢下线</button>`;
                             }
                         },
